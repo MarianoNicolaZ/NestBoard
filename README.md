@@ -90,11 +90,12 @@ Open plugin settings and choose:
 
 Spanish keeps the current wording. English translates the main dashboard and settings surfaces.
 
-## User Manual
+## User Manuals
 
-Spanish manual with screenshots:
+Manuals with screenshots:
 
-- [`docs/MANUAL_USO_ES.md`](docs/MANUAL_USO_ES.md)
+- Spanish: [`docs/MANUAL_USO_ES.md`](docs/MANUAL_USO_ES.md)
+- English: [`docs/MANUAL_USO_EN.md`](docs/MANUAL_USO_EN.md)
 
 ## Release Checklist
 

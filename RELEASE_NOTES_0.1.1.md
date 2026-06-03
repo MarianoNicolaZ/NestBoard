@@ -17,3 +17,8 @@ Private beta for desktop Obsidian testing.
 - Safe Mode is enabled by default.
 - The shared beta package does not include `data.json`.
 - NestBoard does not delete notes as part of normal dashboard actions.
+
+## Manuals
+
+- Spanish: `docs/MANUAL_USO_ES.md`
+- English: `docs/MANUAL_USO_EN.md`

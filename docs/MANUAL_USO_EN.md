@@ -1,0 +1,176 @@
+# NestBoard User Manual
+
+NestBoard adds a visual dashboard for organizing notes, notebooks, journals, tasks, quick actions, images, and custom windows inside Obsidian.
+
+The screenshots in this manual were taken in a test vault. Some file names were replaced with examples, and some screenshots may show Spanish labels. If you switch NestBoard to English, the same controls use the English labels described here.
+
+## 1. Open the Dashboard
+
+After enabling the plugin, you can open NestBoard in two ways:
+
+- From the left ribbon, using the home icon.
+- From the command palette: `Open NestBoard`.
+
+![Dashboard overview](images/01-dashboard-overview-clean.png)
+
+The main screen has three areas:
+
+- Header: dashboard title, saved profiles, and the main menu.
+- Windows: movable panels for notes, notebooks, tasks, quick notes, images, and customization.
+- Notebooks/notes: vault folders shown as notebook covers or lists.
+
+## 2. Change Language
+
+Open the dashboard's three-dot menu and choose `Settings`. The first option lets you choose:
+
+- `Castellano`
+- `English`
+
+![Language selector](images/10-language-setting-closeup.png)
+
+The change applies to the dashboard and the main plugin labels. NestBoard does not translate or modify the content of your notes.
+
+## 3. Main Three-Dot Menu
+
+The three-dot menu keeps secondary actions out of the way until you need them.
+
+![Main menu](images/09-dashboard-menu-closeup.png)
+
+Main options:
+
+- `Add window`: adds a new window to the dashboard.
+- `Edit dashboard`: enables the mode for moving and arranging elements.
+- `Save board`: saves the current layout as a profile.
+- `Rename board`: renames the active profile.
+- `Settings`: opens the plugin settings.
+
+When edit mode is active, `Done` appears so you can return to the normal view.
+
+## 4. Dashboard Profiles
+
+Use the profile control in the top-right area to switch between saved dashboards.
+
+![Dashboard profiles](images/04-header-and-profiles.png)
+
+Each profile can have its own window order, title, theme, and visual organization. This is useful for separating spaces like work, study, projects, or a more minimal dashboard.
+
+## 5. Use Notebooks
+
+Notebooks represent real folders in your vault. When you open one, NestBoard shows the notes inside it.
+
+![Notebook detail view](images/05-notebook-detail-clean.png)
+
+Inside a notebook you can:
+
+- Search notes inside that notebook.
+- Open a note with one click.
+- Create a new note inside that notebook.
+- Open or create the notebook hub.
+- Drop notes into the inner area to move them to that folder.
+- Go back to the previous view with `Back`.
+
+Moving notes asks for confirmation and does not delete files.
+
+## 6. Drag Notes from the Sidebar
+
+You can drag files from Obsidian's file explorer into a notebook or into the inner notebook area.
+
+![Dragging files from the sidebar](images/08-left-sidebar-drag-source-clean.png)
+
+Recommended flow:
+
+1. Find the note or image in the Obsidian file explorer.
+2. Drag it onto the notebook.
+3. Drop the file.
+4. Confirm the move when Obsidian asks.
+
+This moves the note into the notebook folder. It does not delete the note.
+
+## 7. Quick Note
+
+The `Quick note` window is for capturing an idea before deciding where it belongs.
+
+![Quick note](images/06-quick-note.png)
+
+You can:
+
+- Write an optional title.
+- Save the note.
+- Save a copy.
+- Clear the draft.
+
+The text stays as a draft until you turn it into a note.
+
+## 8. Customization
+
+The customization window lets you change the visual style without touching your notes.
+
+![Customization panel](images/07-customization-panel.png)
+
+From there you can:
+
+- Choose visual templates.
+- Switch themes such as Blueprint, Claymorphism, Lo-fi, Pastel, Stardew, or Botanical Earth.
+- Adjust windows, notes, and board settings from collapsible sections.
+
+Each window also has its own three-dot menu for customizing title, color, or opacity.
+
+## 9. Add Windows
+
+To add a window:
+
+1. Open the dashboard's three-dot menu.
+2. Choose `Add window`.
+3. Select the content type.
+4. Confirm with `Add`.
+
+Common window types:
+
+- Notebooks.
+- Real vault note.
+- Free collection for dropping content.
+- Quick note.
+- Tasks.
+- Calendar.
+- Shortcuts.
+- Recent notes.
+- Pinned notes.
+- Tip pet.
+
+## 10. Note Safety
+
+NestBoard is designed to work with real notes without destructive operations.
+
+- Creating notes uses configured vault folders.
+- Moving notes into notebooks uses Obsidian's normal file move system.
+- The plugin asks for confirmation before moving files by drag and drop.
+- The dashboard does not delete notes as part of its normal actions.
+- Removing a dashboard window only removes that panel from the dashboard. It does not delete the original note.
+
+## 11. Usage Tips
+
+- Use different profiles for different contexts.
+- Create a hub note for each notebook to collect important links.
+- Keep `Quick note` visible if you capture ideas throughout the day.
+- Use `Pinned notes` for maps, indexes, or frequent references.
+- If the dashboard feels crowded, move secondary actions into the three-dot menu and keep only your daily tools visible.
+
+## 12. Common Issues
+
+If you do not see changes after updating the plugin:
+
+1. Disable and re-enable the plugin.
+2. Restart Obsidian.
+3. Check that the installed folder is `.obsidian/plugins/nest-board/`.
+
+If notebooks do not appear:
+
+1. Check `Notebook root` in settings.
+2. Leave it empty to detect top-level folders.
+3. Make sure your vault has folders that contain notes.
+
+If an image or theme does not load:
+
+1. Check that the `assets/` and `themes/` folders are inside the plugin folder.
+2. Restart Obsidian.
+3. In settings, use `Reload` under `Visual template`.
