@@ -1,0 +1,126 @@
+{
+  "id": "botanical-earth",
+  "label": "Verde Tierra",
+  "description": "Verdes botanicos, tierra tostada y superficies solidas con volumen marcado.",
+  "themePreset": "sage",
+  "previewSwatches": ["#0f6b4f", "#2f5c43", "#6f432b", "#d8b88c"],
+  "boardBackground": {
+    "mode": "image",
+    "src": "./botanical-background.svg",
+    "positionX": 50,
+    "positionY": 50,
+    "size": "cover"
+  },
+  "assets": {
+    "boardBackground": "./botanical-background.svg",
+    "dashboardOverlay": "./botanical-overlay.svg",
+    "notebookCover": {
+      "src": ""
+    },
+    "panelMain": {
+      "src": ""
+    },
+    "panelSide": {
+      "src": ""
+    },
+    "headerFrame": {
+      "src": ""
+    },
+    "chipFrame": {
+      "src": ""
+    },
+    "buttonFrame": {
+      "src": ""
+    },
+    "iconButtonFrame": {
+      "src": ""
+    },
+    "petHelper": "../../assets/nest-helper.gif",
+    "decorations": {
+      "flower": "../../assets/deco-flower.svg",
+      "plant": "../../assets/deco-plant.svg",
+      "butterfly": "../../assets/deco-butterfly.svg",
+      "bear": "../../assets/deco-bear.svg",
+      "sparkles": "../../assets/deco-sparkles.svg"
+    }
+  },
+  "tokens": {
+    "shared": {
+      "--cozy-font-family-override": "'Nunito', 'Aptos', ui-rounded, 'Segoe UI', system-ui, sans-serif",
+      "--cozy-font-display-override": "'Nunito', 'Aptos', ui-rounded, 'Segoe UI', system-ui, sans-serif",
+      "--cozy-radius-panel": "28px",
+      "--cozy-radius-button": "999px",
+      "--notebook-cover": "var(--cozy-accent)",
+      "--notebook-cover-2": "var(--cozy-accent-2)",
+      "--notebook-page": "#efe2c6"
+    },
+    "light": {
+      "--cozy-bg-top": "#7aa889",
+      "--cozy-bg-bottom": "#123f33",
+      "--cozy-frame-top": "rgba(23, 92, 68, 0.94)",
+      "--cozy-frame-bottom": "rgba(13, 61, 49, 0.96)",
+      "--cozy-frame-border": "rgba(222, 191, 142, 0.42)",
+      "--cozy-panel-top": "#f1e3ca",
+      "--cozy-panel-bottom": "#d8bf97",
+      "--cozy-panel-border": "rgba(77, 50, 33, 0.30)",
+      "--cozy-panel-shadow": "rgba(32, 23, 15, 0.26)",
+      "--cozy-text": "#223020",
+      "--cozy-text-muted": "#614d38",
+      "--cozy-chip-bg": "#ead6b3",
+      "--cozy-chip-border": "rgba(74, 45, 28, 0.24)",
+      "--cozy-button-bg": "#f0d7ae",
+      "--cozy-button-border": "rgba(74, 45, 28, 0.24)",
+      "--cozy-button-hover": "#f6e3c3",
+      "--cozy-accent": "#0f6b4f",
+      "--cozy-accent-2": "#6f432b",
+      "--cozy-accent-3": "#d8b88c",
+      "--cozy-calendar-muted": "rgba(26, 92, 70, 0.13)",
+      "--cozy-calendar-today": "rgba(15, 107, 79, 0.24)",
+      "--cozy-calendar-journal": "rgba(111, 67, 43, 0.18)",
+      "--cozy-group-1": "#2f5c43",
+      "--cozy-group-2": "#8aa574",
+      "--cozy-group-3": "#9d6742",
+      "--cozy-pet-fur": "#a9794f",
+      "--cozy-pet-fur-dark": "#6f432b",
+      "--cozy-pet-belly": "#e8d4b2",
+      "--cozy-pet-eye": "#223020",
+      "--cozy-pet-nose": "#2f5c43",
+      "--cozy-pet-paw": "#b98b62",
+      "--cozy-sparkle": "#e2c792"
+    },
+    "dark": {
+      "--cozy-bg-top": "#163f35",
+      "--cozy-bg-bottom": "#071d19",
+      "--cozy-frame-top": "rgba(14, 54, 45, 0.96)",
+      "--cozy-frame-bottom": "rgba(6, 29, 25, 0.98)",
+      "--cozy-frame-border": "rgba(219, 184, 132, 0.24)",
+      "--cozy-panel-top": "#253b30",
+      "--cozy-panel-bottom": "#172820",
+      "--cozy-panel-border": "rgba(219, 184, 132, 0.20)",
+      "--cozy-panel-shadow": "rgba(0, 0, 0, 0.48)",
+      "--cozy-text": "#f1e3ca",
+      "--cozy-text-muted": "#cfb68c",
+      "--cozy-chip-bg": "rgba(241, 227, 202, 0.09)",
+      "--cozy-chip-border": "rgba(219, 184, 132, 0.18)",
+      "--cozy-button-bg": "rgba(111, 67, 43, 0.42)",
+      "--cozy-button-border": "rgba(219, 184, 132, 0.22)",
+      "--cozy-button-hover": "rgba(139, 87, 55, 0.50)",
+      "--cozy-accent": "#70a57e",
+      "--cozy-accent-2": "#b57c54",
+      "--cozy-accent-3": "#e0c08f",
+      "--cozy-calendar-muted": "rgba(241, 227, 202, 0.08)",
+      "--cozy-calendar-today": "rgba(112, 165, 126, 0.28)",
+      "--cozy-calendar-journal": "rgba(181, 124, 84, 0.24)",
+      "--cozy-group-1": "#70a57e",
+      "--cozy-group-2": "#4d7a61",
+      "--cozy-group-3": "#b57c54",
+      "--cozy-pet-fur": "#b57c54",
+      "--cozy-pet-fur-dark": "#6f432b",
+      "--cozy-pet-belly": "#d8b88c",
+      "--cozy-pet-eye": "#0b1714",
+      "--cozy-pet-nose": "#70a57e",
+      "--cozy-pet-paw": "#c79968",
+      "--cozy-sparkle": "#e0c08f"
+    }
+  }
+}

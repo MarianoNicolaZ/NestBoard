@@ -1,0 +1,7 @@
+data.json
+*.zip
+.DS_Store
+Thumbs.db
+node_modules/
+tmp/
+.obsidian/
