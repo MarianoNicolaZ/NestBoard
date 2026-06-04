@@ -1,5 +1,7 @@
 # NestBoard
 
+![NestBoard dashboard preview](docs/images/nestboard-preview-stardew.png)
+
 NestBoard is a visual dashboard plugin for Obsidian. It gives you a cozy place to browse notebooks, recent notes, daily journals, tasks, pinned notes, quick drafts, images, and custom dashboard windows.
 
 > Beta note: this plugin is currently intended for desktop beta testing. Please test it on a backup or secondary vault before using it as your daily dashboard.
