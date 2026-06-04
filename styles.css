@@ -11598,6 +11598,107 @@ button.cozy-nest-safe-chip {
   opacity: 1 !important;
 }
 
+/* Edit mode must show real controls, not only invisible hover zones. */
+.cozy-nest-frame.is-dashboard-edit-mode .cozy-nest-panel-slot {
+  outline: 1px dashed color-mix(in srgb, var(--cozy-accent, #8c6d4a) 46%, transparent);
+  outline-offset: 3px;
+  border-radius: 24px;
+}
+
+.cozy-nest-frame.is-dashboard-edit-mode .cozy-nest-panel-drag-zone {
+  top: -4px !important;
+  left: 12px !important;
+  right: 54px !important;
+  height: 32px !important;
+  z-index: 30 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border: 1px solid color-mix(in srgb, var(--cozy-accent, #8c6d4a) 42%, transparent) !important;
+  border-radius: 999px !important;
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--cozy-panel-top, #ffffff) 92%, var(--cozy-accent, #8c6d4a) 8%),
+      color-mix(in srgb, var(--cozy-panel-bottom, #f3eee4) 88%, var(--cozy-accent, #8c6d4a) 12%)
+    ) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.55),
+    0 8px 18px color-mix(in srgb, var(--cozy-panel-shadow, rgba(0,0,0,0.18)) 70%, transparent) !important;
+  opacity: 0.96 !important;
+}
+
+.cozy-nest-frame.is-dashboard-edit-mode .cozy-nest-panel-drag-zone::before {
+  content: "";
+  width: 42px;
+  height: 8px;
+  border-radius: 999px;
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--cozy-text, #2d2118) 62%, transparent) 0 1.6px, transparent 1.8px)
+      center / 9px 8px repeat-x;
+  opacity: 0.86;
+}
+
+.cozy-nest-frame.is-dashboard-edit-mode .cozy-nest-panel-menu-btn {
+  top: -4px !important;
+  right: 12px !important;
+  z-index: 32 !important;
+  width: 32px !important;
+  height: 32px !important;
+  opacity: 1 !important;
+  transform: scale(1) !important;
+  border: 1px solid color-mix(in srgb, var(--cozy-accent, #8c6d4a) 48%, transparent) !important;
+  border-radius: 999px !important;
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--cozy-panel-top, #ffffff) 86%, var(--cozy-accent, #8c6d4a) 14%),
+      color-mix(in srgb, var(--cozy-panel-bottom, #f3eee4) 78%, var(--cozy-accent, #8c6d4a) 22%)
+    ) !important;
+  color: var(--cozy-text, #2d2118) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.58),
+    0 8px 18px color-mix(in srgb, var(--cozy-panel-shadow, rgba(0,0,0,0.18)) 76%, transparent) !important;
+}
+
+.cozy-nest-frame.is-dashboard-edit-mode .cozy-nest-panel-resize {
+  right: 8px !important;
+  bottom: 8px !important;
+  z-index: 31 !important;
+  width: 34px !important;
+  height: 34px !important;
+  border: 1px solid color-mix(in srgb, var(--cozy-accent, #8c6d4a) 46%, transparent) !important;
+  border-radius: 12px !important;
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--cozy-panel-top, #ffffff) 88%, var(--cozy-accent, #8c6d4a) 12%),
+      color-mix(in srgb, var(--cozy-panel-bottom, #f3eee4) 78%, var(--cozy-accent, #8c6d4a) 22%)
+    ) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.52),
+    0 8px 18px color-mix(in srgb, var(--cozy-panel-shadow, rgba(0,0,0,0.18)) 72%, transparent) !important;
+}
+
+.cozy-nest-frame.is-dashboard-edit-mode .cozy-nest-panel-resize::before,
+.cozy-nest-frame.is-dashboard-edit-mode .cozy-nest-panel-resize:hover::before,
+.cozy-nest-frame.is-dashboard-edit-mode .cozy-nest-panel-slot.is-resizing .cozy-nest-panel-resize::before {
+  right: 8px !important;
+  bottom: 8px !important;
+  width: 16px !important;
+  height: 16px !important;
+  opacity: 1 !important;
+  background:
+    linear-gradient(
+      135deg,
+      transparent 0 42%,
+      color-mix(in srgb, var(--cozy-text, #2d2118) 58%, transparent) 42% 50%,
+      transparent 50% 64%,
+      color-mix(in srgb, var(--cozy-text, #2d2118) 58%, transparent) 64% 72%,
+      transparent 72% 100%
+    ) !important;
+}
+
 .cozy-nest-dashboard-root[data-theme-pack="notion-minimal"] .cozy-nest-panel.has-custom-panel-color {
   background: var(--cozy-panel-custom-bg) !important;
   background-image: linear-gradient(var(--cozy-panel-custom-bg), var(--cozy-panel-custom-bg)) !important;

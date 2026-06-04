@@ -4,7 +4,7 @@ Esta beta se comparte como una carpeta completa del plugin.
 
 ## Instalar
 
-1. Descarga `nest-board-beta-0.1.1.zip`.
+1. Descarga `nest-board-beta-0.1.2.zip`.
 2. Descomprimilo.
 3. Copia la carpeta interna `nest-board` en:
    `.obsidian/plugins/`

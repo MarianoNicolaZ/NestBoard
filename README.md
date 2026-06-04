@@ -6,7 +6,7 @@ NestBoard is a visual dashboard plugin for Obsidian. It gives you a cozy place t
 
 ## Current Status
 
-- Version: `0.1.1`
+- Version: `0.1.2`
 - Beta channel: manual install by zip
 - Platform: desktop only for now
 - Default safety: Safe Mode is enabled on fresh installs

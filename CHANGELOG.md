@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- Fixed edit mode controls so move, menu, and resize handles are visible while editing the dashboard.
+
 ## 0.1.1
 
 - First NestBoard private beta.
