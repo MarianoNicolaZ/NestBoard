@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3
+
+- Simplified recent vault file cards so note names fit cleanly without overlapping metadata.
+
 ## 0.1.2
 
 - Fixed edit mode controls so move, menu, and resize handles are visible while editing the dashboard.

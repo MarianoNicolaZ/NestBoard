@@ -4716,14 +4716,16 @@ class NestBoardView extends ItemView {
     }
     const copy = button.createSpan({ cls: "cozy-nest-vault-file-copy" });
     copy.createEl("strong", { text: file.basename || file.name });
-    const meta = copy.createSpan({ cls: "cozy-nest-vault-file-meta" });
-    meta.createSpan({ text: kindLabel });
-    meta.createSpan({ text: folderLabel });
-    meta.createSpan({ text: extensionLabel });
-    button.createSpan({
-      cls: "cozy-nest-vault-file-date",
-      text: formatCompactDate(new Date(file.stat?.mtime || Date.now())),
-    });
+    if (!options.compact) {
+      const meta = copy.createSpan({ cls: "cozy-nest-vault-file-meta" });
+      meta.createSpan({ text: kindLabel });
+      meta.createSpan({ text: folderLabel });
+      meta.createSpan({ text: extensionLabel });
+      button.createSpan({
+        cls: "cozy-nest-vault-file-date",
+        text: formatCompactDate(new Date(file.stat?.mtime || Date.now())),
+      });
+    }
     return button;
   }
 
