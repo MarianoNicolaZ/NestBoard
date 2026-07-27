@@ -4,6 +4,53 @@ NestBoard agrega una vista visual para organizar notas, cuadernos, journals, tar
 
 Las capturas de este manual fueron tomadas en un vault de prueba y algunos nombres fueron reemplazados por ejemplos para no mostrar contenido personal.
 
+## Novedades de la versión 0.1.4
+
+- Los themes ahora cargan aunque la carpeta instalada se llame `NestBoard-0.1.4`, `cozy-nest-dashboard` u otro nombre.
+- El Centro de controles permite cambiar el idioma y el theme directamente desde el dashboard.
+- Las ventanas de TaskNotes y Notion Bases montan sus vistas reales y pueden moverse dentro del tablero.
+- La ventana Canvas usa la vista nativa de Obsidian y permite agregar imágenes al mural.
+- Los temporizadores pueden funcionar como cuenta regresiva o cronómetro.
+- Cada temporizador ofrece tres diseños: esfera, digital y barra de progreso grande.
+- Los botones del reloj usan solamente iconos y se adaptan al theme activo.
+- Los relojes responden al tamaño de la ventana y tienen estilos propios para todos los themes.
+- Stardew Cozy incluye un marco de reloj pixel-art.
+- Las tareas completadas de TaskNotes permanecen visibles con un estilo de completado.
+- Se mejoraron la restauración del scroll, la limpieza de vistas y temporizadores internos, y los refrescos parciales del dashboard.
+
+### Cambiar el modo del reloj
+
+Usa el botón con icono de reloj para alternar entre:
+
+- `Cuenta regresiva`: parte de la duración configurada y baja hasta cero.
+- `Cronómetro`: parte de cero y cuenta el tiempo transcurrido.
+
+El cambio se realiza con un solo botón y no muestra texto dentro del panel. Los nombres accesibles siguen disponibles para lectores de pantalla y tooltips.
+
+### Vincular un reloj con TaskNotes
+
+Abre el menú de tres puntos del temporizador y elige una tarea de TaskNotes. El panel mostrará exactamente el nombre de esa tarea. Si TaskNotes está disponible, iniciar, pausar y reiniciar el reloj sincroniza el registro de tiempo de la tarea.
+
+### Elegir el diseño del reloj
+
+Los tres botones superiores cambian entre:
+
+- Esfera.
+- Pantalla digital.
+- Barra de progreso grande.
+
+Cada diseño cambia su tipografía, relieve, bordes, colores y decoración para acompañar el theme activo.
+
+### Ventanas nativas
+
+Desde `Agregar ventana` puedes incorporar:
+
+- `TaskNotes`: monta una vista `.base` real.
+- `Notion Bases`: monta la base real asociada a `_database.md`.
+- `Canvas mural`: usa un Canvas real de Obsidian y acepta archivos `.canvas` o imágenes.
+
+Si la integración todavía no existe en el vault, NestBoard muestra una acción para abrirla o crearla en lugar de dejar una ventana vacía.
+
 ## 1. Abrir el dashboard
 
 Después de activar el plugin, puedes abrirlo de dos maneras:

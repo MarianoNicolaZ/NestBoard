@@ -4,6 +4,53 @@ NestBoard adds a visual dashboard for organizing notes, notebooks, journals, tas
 
 The screenshots in this manual were taken in a test vault. Some file names were replaced with examples, and some screenshots may show Spanish labels. If you switch NestBoard to English, the same controls use the English labels described here.
 
+## What Is New in Version 0.1.4
+
+- Theme packs now load even when the installed folder is named `NestBoard-0.1.4`, `cozy-nest-dashboard`, or something else.
+- The Control Center can change the dashboard language and active theme.
+- TaskNotes and Notion Bases windows mount their real plugin views and can be moved around the dashboard.
+- The Canvas window uses Obsidian's native Canvas view and accepts images on the board.
+- Timers can operate as either countdowns or stopwatches.
+- Every timer offers three layouts: dial, digital display, and a large progress bar.
+- Timer controls use icons only and visually adapt to the active theme.
+- Timer content responds to the panel size, with dedicated styling for every bundled theme.
+- Stardew Cozy includes a custom pixel-art timer frame.
+- Completed TaskNotes tasks remain visible with completed styling.
+- Scroll restoration, embedded-view cleanup, internal timer cleanup, and partial dashboard refreshes were improved.
+
+### Change the Timer Mode
+
+Use the clock icon button to switch between:
+
+- `Countdown`: starts from the configured duration and counts down to zero.
+- `Stopwatch`: starts from zero and counts elapsed time.
+
+The mode changes with one icon-only button. Accessible names remain available to screen readers and tooltips.
+
+### Link a Timer to TaskNotes
+
+Open the timer's three-dot menu and select a TaskNotes task. The panel displays the exact task name. When TaskNotes is available, starting, pausing, and resetting the timer synchronizes the task's time tracking.
+
+### Choose the Timer Layout
+
+The three small buttons at the top switch between:
+
+- Dial.
+- Digital display.
+- Large progress bar.
+
+Each layout adjusts its typography, depth, borders, colors, and decoration to match the active theme.
+
+### Native Plugin Windows
+
+From `Add window`, you can add:
+
+- `TaskNotes`: mounts a real `.base` view.
+- `Notion Bases`: mounts the real base associated with `_database.md`.
+- `Canvas board`: uses an Obsidian Canvas and accepts `.canvas` files or images.
+
+If an integration has not been configured in the vault yet, NestBoard shows an action to open or create it instead of leaving an empty window.
+
 ## 1. Open the Dashboard
 
 After enabling the plugin, you can open NestBoard in two ways:

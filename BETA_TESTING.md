@@ -22,6 +22,13 @@ This is an early desktop beta. Please test it on a backup or secondary vault fir
 8. Switch notebooks between shelf and list view.
 9. Add a new window from the dashboard menu.
 10. Restart Obsidian and confirm the layout is still there.
+11. Confirm the Visual template list contains the bundled themes even if the plugin folder was renamed.
+12. Add a timer and switch between countdown and stopwatch with the icon-only mode button.
+13. Test circular, digital, and progress-bar timer layouts.
+14. Resize the Obsidian window and confirm the timer stays readable and usable.
+15. Switch through light, dark, minimal, pastel, blueprint, botanical, and Stardew themes.
+16. If installed, mount TaskNotes and Notion Bases as dashboard windows.
+17. Drop an image into a Canvas window and confirm native Canvas controls remain usable.
 
 ## Safe Mode Test
 

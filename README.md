@@ -8,7 +8,7 @@ NestBoard is a visual dashboard plugin for Obsidian. It gives you a cozy place t
 
 ## Current Status
 
-- Version: `0.1.3`
+- Version: `0.1.4`
 - Beta channel: manual install by zip
 - Platform: desktop only for now
 - Default safety: Safe Mode is enabled on fresh installs
@@ -28,6 +28,13 @@ Mobile support and official Obsidian community-plugin packaging are not ready ye
 - Pinned notes, shortcuts, recent notes, image windows, and free collection windows.
 - Theme packs, notebook cover styles, and dashboard customization.
 - Language selector: Spanish and English.
+- Language selector directly in the dashboard Control Center.
+- Native draggable TaskNotes and Notion Bases windows.
+- Native Obsidian Canvas windows with image drop support.
+- Independent task timers with countdown and stopwatch modes.
+- Circular, digital, and progress-bar timer layouts with theme-specific styling.
+- Theme discovery that works even when the installed folder name differs from the plugin ID.
+- Responsive timer layouts for compact and large Obsidian windows.
 - Safe reset button for plugin settings only.
 
 ## Safety
@@ -62,7 +69,9 @@ If Obsidian says community plugins are disabled, enable community plugins first.
 5. Try shelf/list notebook views.
 6. Add a window and move it around.
 7. Change theme packs.
-8. Only disable Safe Mode if you intentionally want to test note creation or moving notes.
+8. Add a timer and test countdown, stopwatch, and the three visual layouts.
+9. If available, add TaskNotes, Notion Bases, or Canvas as native windows.
+10. Only disable Safe Mode if you intentionally want to test note creation or moving notes.
 
 ## Feedback That Helps
 
@@ -82,6 +91,7 @@ When reporting bugs, please include:
 - Manual install only for now.
 - The official Obsidian community-plugin release needs a packaging pass because this plugin uses assets, themes, docs, and `blocks.js` in addition to `main.js`, `manifest.json`, and `styles.css`.
 - Some visual theme packs are still being polished.
+- TaskNotes and Notion Bases windows require those community plugins to be installed and configured.
 
 ## Language
 
@@ -91,6 +101,29 @@ Open plugin settings and choose:
 - `English`
 
 Spanish keeps the current wording. English translates the main dashboard and settings surfaces.
+
+## Timer Windows
+
+Timer windows can run independently or link to a TaskNotes task. A linked timer uses the exact task name and records time through TaskNotes when its API is available.
+
+- Use the hourglass/timer icon to switch between countdown and stopwatch.
+- Use the three compact icon buttons to switch between circular, digital, and progress-bar layouts.
+- The timer automatically adapts to the active NestBoard theme and to the available panel size.
+- Stardew Cozy includes a dedicated pixel-art clock frame.
+
+## Native Plugin Windows
+
+NestBoard can mount real Obsidian and community-plugin views inside draggable dashboard windows:
+
+- TaskNotes `.base` views.
+- Notion Bases databases backed by `_database.md`.
+- Obsidian Canvas files.
+
+These are native views, not visual imitations. If an integration is not available, NestBoard shows a useful open/create state instead of an empty panel.
+
+## Theme Loading
+
+Version `0.1.4` fixes empty visual-template lists when the plugin folder is named something other than `nest-board`. NestBoard now discovers the installed resource folder by reading plugin manifests, so folders such as `NestBoard-0.1.4` also load their bundled themes correctly.
 
 ## User Manuals
 
