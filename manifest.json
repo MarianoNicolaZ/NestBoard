@@ -1,7 +1,7 @@
 {
   "id": "nest-board",
   "name": "NestBoard",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "minAppVersion": "1.5.0",
   "description": "Beta: a cozy visual dashboard for your Obsidian vault.",
   "author": "Detuco",

@@ -4,7 +4,7 @@ const {
   MarkdownRenderer,
   Menu,
   Modal,
-  Notice,
+  Notice: ObsidianNotice,
   Plugin,
   PluginSettingTab,
   Setting,
@@ -13,11 +13,37 @@ const {
   TextComponent,
   WorkspaceLeaf,
   normalizePath,
+  requestUrl,
+  setIcon,
 } = require("obsidian");
+
+let activeNestBoardPlugin = null;
+function getActiveNestBoardPlugin(app) {
+  return activeNestBoardPlugin
+    || app?.plugins?.getPlugin?.("cozy-nest-dashboard")
+    || app?.plugins?.getPlugin?.("nest-board")
+    || null;
+}
+class Notice extends ObsidianNotice {
+  constructor(message, timeout) {
+    super(activeNestBoardPlugin?.t(message) || message, timeout);
+  }
+}
 
 const VIEW_TYPE = "nest-board-view";
 const LOCALE = "es-AR";
 const PANEL_DRAG_TYPE = "application/x-nest-board-panel";
+const GALLERY_IMAGE_DRAG_TYPE = "application/x-nest-board-gallery-image";
+const INTEGRATION_DRAG_TYPE = "application/x-nest-board-integration";
+const MAX_IMPORTED_WEB_IMAGE_BYTES = 25 * 1024 * 1024;
+const WEB_IMAGE_MIME_EXTENSIONS = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/bmp": "bmp",
+  "image/avif": "avif",
+};
 const THEME_PRESETS = [
   { id: "sunlit", label: "Miel", description: "Madera tibia y luz de tarde.", swatches: ["#f7ecce", "#d78a56", "#8e5636"] },
   { id: "sage", label: "Sage", description: "Verdes suaves y calma de jardín.", swatches: ["#eef1dd", "#8eaa82", "#5d6b4d"] },
@@ -61,21 +87,20 @@ const NOTEBOOK_STYLE_VARIANTS = [
   { id: "codex", label: "Libro oscuro" },
 ];
 const NOTEBOOK_ART_THEME_ASSETS = {
-  "lo-fi-cafe": ["cafe-leather-book.png", "cafe-spiral-mocha.png", "classic-linen-journal.png"],
   "botanical-earth": [
-    "themes/botanical-earth/assets/botanical-handmade-book-01.png",
-    "themes/botanical-earth/assets/botanical-handmade-book-02.png",
-    "themes/botanical-earth/assets/botanical-handmade-book-03.png",
-    "themes/botanical-earth/assets/botanical-handmade-book-04.png",
-    "themes/botanical-earth/assets/botanical-handmade-book-05.png",
-    "themes/botanical-earth/assets/botanical-handmade-book-06.png",
+    "themes/botanical-earth/assets/botanical-clean-forest.png",
+    "themes/botanical-earth/assets/botanical-clean-moss.png",
+    "themes/botanical-earth/assets/botanical-clean-bark.png",
+    "themes/botanical-earth/assets/botanical-clean-clay.png",
+    "themes/botanical-earth/assets/botanical-clean-sage.png",
+    "themes/botanical-earth/assets/botanical-clean-night.png",
   ],
-  "minimal-essence": ["minimal-soft-notebook.png", "studio-spiral-graphite.png", "classic-spiral-sage.png"],
-  "notion-minimal": ["minimal-soft-notebook.png", "studio-spiral-graphite.png", "classic-spiral-sage.png"],
-  "studio-minimal": ["studio-spiral-graphite.png", "minimal-soft-notebook.png", "obsidian-charcoal-notebook.png"],
-  "obsidian-native": ["obsidian-charcoal-notebook.png", "studio-spiral-graphite.png", "minimal-soft-notebook.png"],
-  "claymorphism-3d": ["clay-spiral-coral.png", "minimal-soft-notebook.png", "toybox-squishy-book.png"],
-  "tactile-toybox": ["toybox-squishy-book.png", "clay-spiral-coral.png", "classic-spiral-sage.png"],
+  "soft-control-center": [
+    "themes/soft-control-center/assets/soft-clean-ivory.png",
+    "themes/soft-control-center/assets/soft-clean-sage.png",
+    "themes/soft-control-center/assets/soft-clean-blue.png",
+    "themes/soft-control-center/assets/soft-clean-clay.png",
+  ],
 };
 const STARDEW_NOTEBOOK_BOOK_COUNT = 8;
 const STARDEW_NOTEBOOK_BOOK_OPTIONS = Array.from({ length: STARDEW_NOTEBOOK_BOOK_COUNT }, (_, index) => ({
@@ -107,18 +132,24 @@ const THEME_NOTEBOOK_STYLE_DEFAULTS = {
   "tactile-toybox": "toybox",
   "pastel-kawaii": "toybox",
   "claymorphism-3d": "toybox",
+  "soft-control-center": "field",
   "neo-skeuomorphic-dark": "codex",
   "tech-blueprint": "codex",
 };
 const NOTEBOOK_ART_THEME_STYLES = {
-  "lo-fi-cafe": ["novel", "ribbon", "field", "tabs", "journal", "pocket", "binder"],
-  "botanical-earth": ["journal", "field", "novel", "tabs", "ribbon", "pocket", "binder"],
-  "minimal-essence": ["novel", "field", "tabs", "pocket", "ribbon", "journal"],
-  "notion-minimal": ["novel", "field", "tabs", "pocket", "ribbon", "journal"],
-  "studio-minimal": ["field", "binder", "novel", "tabs", "pixel", "ribbon"],
-  "obsidian-native": ["codex", "binder", "field", "tabs", "journal", "novel"],
-  "claymorphism-3d": ["toybox", "field", "journal", "pocket", "tabs", "ribbon"],
-  "tactile-toybox": ["toybox", "field", "ribbon", "journal", "pocket", "tabs"],
+  "lo-fi-cafe": ["editorial"],
+  "botanical-earth": ["journal"],
+  "minimal-essence": ["novel"],
+  "notion-minimal": ["editorial"],
+  "studio-minimal": ["editorial"],
+  "obsidian-native": ["field"],
+  "claymorphism-3d": ["toybox"],
+  "tactile-toybox": ["toybox"],
+  "pastel-kawaii": ["toybox"],
+  "soft-control-center": ["field"],
+  "neo-skeuomorphic-dark": ["codex"],
+  "tech-blueprint": ["codex"],
+  "stardew-harvest": ["pixel"],
 };
 const DASHBOARD_PROFILE_FALLBACK_LABEL = "Dashboard";
 const BLOCK_TYPES = [
@@ -142,7 +173,7 @@ const CALLOUT_VARIANTS = [
 
 const RECENT_PANEL_MODES = [
   { id: "recent", label: "Recientes" },
-  { id: "loose", label: "Sueltas" },
+  { id: "favorites", label: "Favoritas" },
 ];
 const PANEL_TITLE_FONT_PRESETS = [
   { id: "auto", label: "Automatica", family: "" },
@@ -243,7 +274,6 @@ const I18N_EN = {
   "Hex del papel para archivos .canvas.": "Paper hex color for .canvas files.",
   "Color de Excalidraw": "Excalidraw color",
   "Hex del papel para notas Excalidraw.": "Paper hex color for Excalidraw notes.",
-  "Lucecitas": "Ambient lights",
   "Prende o apaga la ambientación decorativa del encabezado.": "Turns decorative header ambience on or off.",
   "Nombre de la mascota": "Pet name",
   "Texto mostrado junto a la mascota de consejos.": "Text shown next to the tips pet.",
@@ -304,7 +334,7 @@ const I18N_EN = {
   "Solo lectura": "Read-only",
   "Permite escribir": "Writes enabled",
   "Notas": "Notes",
-  "Imagenes": "Images",
+  "Imágenes": "Images",
   "Archivos": "Files",
   "Carpetas": "Folders",
   "Recientes del vault": "Recent vault files",
@@ -342,7 +372,609 @@ const I18N_EN = {
   "Panel de personalizacion del dashboard.": "Dashboard customization panel.",
   "Resumen seguro del vault con estadisticas, recientes y cuadernos activos.": "Safe vault summary with stats, recent files, and active notebooks.",
   "Crea una ventana libre para soltar contenido de Obsidian adentro, o vuelve a sumar modulos que no esten en pantalla.": "Create a free window to drop Obsidian content into, or add back modules that are not on screen.",
+  "Suma ventanas de contenido, herramientas o un navegador web al dashboard.": "Add content windows, tools, or a web browser to the dashboard.",
 };
+const I18N_EN_EXTRA = {
+  "Temporizador": "Timer",
+  "Configurar temporizador": "Configure timer",
+  "El reloj puede funcionar solo o registrar cada sesion dentro de una tarea de TaskNotes.": "The clock can work on its own or record each session in a TaskNotes task.",
+  "Nombre del reloj local": "Local timer name",
+  "Si vinculas una tarea, el titulo usara exactamente el nombre de TaskNotes.": "When you link a task, the title will use its exact TaskNotes name.",
+  "El titulo sera exactamente el nombre de esta tarea.": "The title will exactly match this task name.",
+  "Reloj visual independiente. Puede funcionar solo o registrar el tiempo directamente en una tarea de TaskNotes.": "Independent visual clock. It can work on its own or record time directly in a TaskNotes task.",
+  "Tarea de TaskNotes": "TaskNotes task",
+  "Sin tarea vinculada": "No linked task",
+  "Cargando tareas...": "Loading tasks...",
+  "Tipo de reloj": "Clock type",
+  "Cuenta regresiva": "Countdown",
+  "Cronometro": "Stopwatch",
+  "Cuenta regresiva. Cambiar a cronometro": "Countdown. Switch to stopwatch",
+  "Cronometro. Cambiar a cuenta regresiva": "Stopwatch. Switch to countdown",
+  "Duracion (minutos)": "Duration (minutes)",
+  "Estilo visual": "Visual style",
+  "Circular": "Circular",
+  "Digital": "Digital",
+  "Barra": "Bar",
+  "Color del reloj": "Clock color",
+  "Usar tema": "Use theme",
+  "Configurar reloj": "Configure clock",
+  "Abrir tarea": "Open task",
+  "Reloj local": "Local clock",
+  "Reloj personal": "Personal timer",
+  "Tiempo para": "Time for",
+  "Vista": "View",
+  "Aro": "Ring",
+  "Iniciar": "Start",
+  "Continuar": "Resume",
+  "Pausar": "Pause",
+  "Reiniciar": "Reset",
+  "Repetir": "Repeat",
+  "En marcha": "Running",
+  "En pausa": "Paused",
+  "Completado": "Completed",
+  "Listo": "Ready",
+  "Idioma, temas, fondo y controles esenciales en un solo lugar.": "Language, themes, background, and essential controls in one place.",
+  "Temas": "Themes",
+  "Elige el aspecto completo del dashboard.": "Choose the dashboard's complete look.",
+  "Fondo": "Background",
+  "Imagen, color o fondo del tema.": "Use an image, a color, or the theme background.",
+  "Apariencia": "Appearance",
+  "Color y solidez de las ventanas.": "Window color and opacity.",
+  "Color de ventanas": "Window color",
+  "Puedes elegir uno o dejar que cada tema use el suyo.": "Choose a color or let each theme use its own.",
+  "Usar color del tema": "Use theme color",
+  "Solidez de ventanas": "Window opacity",
+  "100% es completamente solido; los valores bajos dejan ver el fondo.": "100% is fully solid; lower values let the background show through.",
+  "Tema": "Theme",
+  "Gradiente": "Gradient",
+  "Fondo del tema": "Theme background",
+  "Imagen del vault": "Vault image",
+  "Arrastra una imagen aqui para usarla como fondo.": "Drop an image here to use it as the background.",
+  "Elegir imagen": "Choose image",
+  "Volver al tema": "Use theme background",
+  "Controles esenciales": "Essential controls",
+  "Seguridad y calendario.": "Safety and calendar.",
+  "Plugins activos": "Active plugins",
+  "Integraciones disponibles en este vault.": "Integrations available in this vault.",
+  "No hay integraciones activas para mostrar.": "There are no active integrations to show.",
+  "Acciones táctiles, switches útiles e integraciones del vault.": "Quick actions, useful switches, and vault integrations.",
+  "Centro de controles": "Control Center",
+  "Ventanas": "Windows",
+  "Tablero": "Dashboard",
+  "Compatibilidad": "Compatibility",
+  "Volver": "Back",
+  "Expandir buscador del vault": "Expand vault search",
+  "Colapsar buscador del vault": "Collapse vault search",
+  "Miel": "Honey",
+  "Madera tibia y luz de tarde.": "Warm wood and afternoon light.",
+  "Verdes suaves y calma de jardín.": "Soft greens and a calm garden feel.",
+  "Lámparas cálidas y rincón nocturno.": "Warm lamps and a quiet nighttime corner.",
+  "Verde Tierra": "Earthy Green",
+  "Verdes botanicos, tierra tostada y superficies solidas con volumen marcado.": "Botanical greens, toasted earth tones, and solid surfaces with pronounced depth.",
+  "Volumenes pastel con gradients, squircle y sombras dobles. Superficies blandas sin bordes, inner glow en CTAs.": "Pastel depth with gradients, squircles, and layered shadows. Soft borderless surfaces with inner glow on primary actions.",
+  "Cafe editorial: crema, espresso, musgo y papel tostado con calma de playlist lo-fi.": "Editorial café palette: cream, espresso, moss, and toasted paper with a relaxed lo-fi feel.",
+  "Editorial monocromo: 1px de borde, cero ruido, decoraciones ocultas. Tipografia limpia y enfoque en el contenido.": "Monochrome editorial style with 1px borders, no visual noise, hidden decorations, clean typography, and content-first focus.",
+  "Paleta oscura tactil con acentos cobre. Volumenes neo-skeuomorficos: emboss, deboss, iluminacion zenital y CTA con glow radial.": "Tactile dark palette with copper accents, embossed and debossed depth, top lighting, and radial glow on primary actions.",
+  "Dashboard editorial estilo Notion: blanco o negro, aire amplio, bordes casi invisibles y foco en el contenido.": "Notion-inspired editorial dashboard in black or white, with generous space, nearly invisible borders, and content-first focus.",
+  "Hereda colores y tipografia del tema activo de Obsidian. Usalo cuando quieras que el dashboard se integre sin friccion.": "Uses the active Obsidian theme's colors and typography for seamless integration.",
+  "Lavanda, menta y rosa. Dulce sin ser empalagoso.": "Lavender, mint, and pink. Sweet without feeling overwhelming.",
+  "Paneles mate, switches suaves, controles tactiles y sombras internas inspiradas en dashboards de telefono.": "Matte windows, soft switches, tactile controls, and inset shadows inspired by mobile control centers.",
+  "Variante otoñal del mundo Stardew: calabaza, trigo y rojo granero.": "An autumn Stardew-inspired palette with pumpkin, wheat, and barn red.",
+  "UI de videojuego cozy: marco pixel art fino, fondo plano tibio y cuadernos tipo inventario.": "Cozy game UI with a fine pixel-art frame, warm flat background, and inventory-style notebooks.",
+  "Neutros calmados, contraste editorial y una presencia mas profesional.": "Calm neutrals, editorial contrast, and a more professional presence.",
+  "Pasteles saturados, volumen blando y un look 3D tactil inspirado en el zip de referencia.": "Saturated pastels, soft depth, and a tactile 3D look inspired by the reference pack.",
+  "Azules sobrios, contraste nitido y un aire de estudio tecnico.": "Restrained blues, crisp contrast, and a technical studio feel.",
+  "Tu espacio cozy para bajar ideas, mirar el mes y cuidar tu rincón.": "Your cozy space to capture ideas, plan your month, and care for your corner.",
+  "Ventana libre": "Freeform window",
+  "Navegador": "Browser",
+  "Canvas mural": "Canvas board",
+  "Notas (bloques)": "Notes (blocks)",
+  "Nota del vault": "Vault note",
+  "Galería de imágenes": "Image gallery",
+  "Galería": "Gallery",
+  "Grid de bloques": "Block grid",
+  "Idioma del dashboard": "Dashboard language",
+  "Cambia toda la interfaz de NestBoard.": "Changes the entire NestBoard interface.",
+  "Panel": "Window",
+  "Captura": "Capture",
+  "Crear": "Create",
+  "Abrir hoy": "Open today",
+  "Journal hoy": "Today's journal",
+  "Mover": "Move",
+  "Cerrar edición": "Exit edit mode",
+  "Editar tablero": "Edit dashboard",
+  "Graph": "Graph",
+  "Abrir mapa": "Open graph",
+  "Lunes primero": "Monday first",
+  "Orden del calendario mensual.": "Monthly calendar order.",
+  "Alterna cuadernos entre estante y lista.": "Switches notebooks between shelf and list.",
+  "Bloquea crear, mover o editar notas desde el dashboard.": "Blocks creating, moving, or editing notes from the dashboard.",
+  "Opacidad": "Opacity",
+  "Integraciones": "Integrations",
+  "Activo": "Active",
+  "Instalado": "Installed",
+  "No instalado": "Not installed",
+  "Arranque": "Quick start",
+  "Botones rápidos para capturar y ordenar el día.": "Quick actions to capture and organize your day.",
+  "Crea una nota con título manual.": "Create a note with your own title.",
+  "Guarda una nota con fecha y hora para capturar algo al vuelo.": "Save a timestamped note to capture something quickly.",
+  "Journal de hoy": "Today's journal",
+  "Abrí tu entrada de hoy.": "Open today's entry.",
+  "Crea la entrada del día en un click.": "Create today's entry in one click.",
+  "Ruta del journal": "Journal path",
+  "Mes visible": "Visible month",
+  "Template activo": "Active template",
+  "Paleta activa": "Active palette",
+  "Nuevo botón": "New button",
+  "Editar botón": "Edit button",
+  "Elegí el nombre, la forma del botón y qué acción querés que ejecute.": "Choose the button name, style, and action.",
+  "Nombre": "Name",
+  "Mi atajo": "My shortcut",
+  "Tipo": "Type",
+  "Forma": "Style",
+  "Color del texto": "Text color",
+  "Destino": "Target",
+  "Link": "Link",
+  "Comando": "Command",
+  "Nota": "Note",
+  "Cuaderno": "Notebook",
+  "Libre": "Custom",
+  "Pastilla": "Pill",
+  "Ficha": "Card",
+  "Abre un link externo o un URI de Obsidian.": "Opens an external link or an Obsidian URI.",
+  "Usa el command id de Obsidian o de otro plugin.": "Use an Obsidian or plugin command ID.",
+  "Abre una nota concreta por ruta.": "Opens a specific note by path.",
+  "Abre el cuaderno o carpeta como navegador de notas.": "Opens the notebook or folder in the note browser.",
+  "Destino libre": "Custom target",
+  "Modo avanzado. Si no coincide con otro tipo, intenta abrirlo igual.": "Advanced mode. If it does not match another type, NestBoard will still try to open it.",
+  "Eliminar": "Delete",
+  "Guardar": "Save",
+  "Crear botón": "Create button",
+  "Necesito un destino o acción para este botón.": "Enter a target or action for this button.",
+  "Editar ventana": "Edit window",
+  "Puedes cambiar el nombre, la fuente y el look de esta ventana. Si dejas color u opacidad sin personalizar, siguen el ajuste general.": "Change this window's name, font, and appearance. If color or opacity are not customized, the global settings are used.",
+  "Título": "Title",
+  "Fuente": "Font",
+  "Color del título": "Title color",
+  "Elegir color del título": "Choose title color",
+  "Color de la ventana": "Window color",
+  "Elegir color de la ventana": "Choose window color",
+  "Seguir general": "Use global",
+  "Usar color general de ventanas": "Use global window color",
+  "Transparencia de la ventana": "Window opacity",
+  "seguir general": "use global",
+  "Ajustar transparencia de la ventana": "Adjust window opacity",
+  "Usar transparencia general de ventanas": "Use global window opacity",
+  "Ocultar título": "Hide title",
+  "Agregar decoración": "Add decoration",
+  "Elige una pieza cozy. Después la podrás mover por el tablero mientras el modo edición esté activo.": "Choose a cozy decoration. You can move it around the dashboard while edit mode is active.",
+  "Flores": "Flowers",
+  "Mariposa": "Butterfly",
+  "Osito": "Bear",
+  "Abrir hub": "Open hub",
+  "Buscar nota": "Search notes",
+  "Buscar por nombre, carpeta o texto...": "Search by name, folder, or text...",
+  "Cargando notas del cuaderno...": "Loading notebook notes...",
+  "Leyendo notas...": "Reading notes...",
+  "No encontré notas que coincidan con esa búsqueda.": "No notes match that search.",
+  "Este cuaderno todavía está vacío. Podés crear la primera nota desde arriba.": "This notebook is still empty. Create its first note using the button above.",
+  "Este cuaderno todavía está vacío. Crea la primera nota desde el Centro de controles o arrástrala desde el lateral.": "This notebook is still empty. Create the first note from the Control Center or drag it in from the sidebar.",
+  "Buscar nota del vault...": "Search vault notes...",
+  "Buscar imagen del vault...": "Search vault images...",
+  "Buscar carpeta del vault...": "Search vault folders...",
+  "Modo edición — mové ventanas, soltá imágenes para el fondo": "Edit mode — move windows or drop images onto the background",
+  "Modo edicion — movi ventanas, solta imagenes para el fondo": "Edit mode — move windows or drop images onto the background",
+  "Opciones del panel": "Window options",
+  "Opciones": "Options",
+  "Cambiar tamaño de la ventana": "Resize window",
+  "Opciones del dashboard": "Dashboard options",
+  "Agregar atajo": "Add shortcut",
+  "Agregar favorita": "Add favorite",
+  "Abrir graph aparte": "Open graph separately",
+  "Refrescar graph": "Refresh graph",
+  "Cambiar nota": "Change note",
+  "Abrir en editor": "Open in editor",
+  "Abrir aparte": "Open separately",
+  "Abrir grande": "Open full view",
+  "Externo": "External",
+  "Abrir el navegador en una pestaña grande": "Open the browser in a full tab",
+  "Abrir en el navegador externo": "Open in the external browser",
+  "Imágenes": "Images",
+  "Ver imágenes de la página": "Show images from this page",
+  "Imágenes de esta página": "Images on this page",
+  "Arrastra una miniatura a otra ventana, o haz click para agregarla al dashboard.": "Drag a thumbnail to another window, or click it to add it to the dashboard.",
+  "No encontré imágenes grandes visibles en esta página.": "No large visible images were found on this page.",
+  "No pude leer las imágenes de esta página.": "Images from this page could not be read.",
+  "No pude descargar esa imagen.": "That image could not be downloaded.",
+  "Imagen agregada al dashboard.": "Image added to the dashboard.",
+  "Ir": "Go",
+  "Direccion web": "Web address",
+  "Escribe una direccion, por ejemplo obsidian.md": "Enter an address, for example obsidian.md",
+  "Escribe una direccion arriba para comenzar.": "Enter an address above to get started.",
+  "Navega por internet desde una ventana del dashboard.": "Browse the web from a dashboard window.",
+  "Algunos sitios bloquean la vista integrada. Si una pagina no carga, usa Abrir aparte.": "Some sites block embedded viewing. If a page does not load, use Open separately.",
+  "La sesion se guarda en Obsidian. Si Google bloquea el acceso, usa el correo y la contraseña propios del sitio.": "Your session is saved in Obsidian. If Google blocks sign-in, use the site's own email and password instead.",
+  "Cargando navegador...": "Loading browser...",
+  "No pude abrir el visor web de Obsidian. Activa Web viewer en Ajustes > Plugins principales.": "Obsidian's Web viewer could not be opened. Enable Web viewer in Settings > Core plugins.",
+  "Puedes arrastrar imagenes desde el navegador al dashboard, a una ventana libre, a una nota o al Canvas mural.": "You can drag images from the browser to the dashboard, a freeform window, a note, or the canvas board.",
+  "Importando imagen web...": "Importing web image...",
+  "No pude descargar esa imagen. Prueba arrastrando la imagen directamente, no el enlace de la pagina.": "That image could not be downloaded. Try dragging the image itself instead of the page link.",
+  "La imagen es demasiado grande para importarla.": "The image is too large to import.",
+  "Imagen web importada.": "Web image imported.",
+  "Imagen agregada al Canvas.": "Image added to Canvas.",
+  "Imagen agregada a Excalidraw.": "Image added to Excalidraw.",
+  "Excalidraw todavia esta cargando. Proba soltar la imagen otra vez.": "Excalidraw is still loading. Try dropping the image again.",
+  "No pude agregar la imagen a Excalidraw.": "The image could not be added to Excalidraw.",
+  "No pude leer ese contenido arrastrado.": "That dragged content could not be read.",
+  "No pude leer este Canvas.": "This Canvas could not be read.",
+  "Arrastra uno o mas archivos .canvas o imagenes a esta ventana.": "Drag one or more .canvas files or images into this window.",
+  "Este mural esta vacio. Arrastra un Canvas o una imagen, o usa Canvas activo.": "This canvas board is empty. Drag in a Canvas or image, or use Active canvas.",
+  "La direccion no es valida. Usa una pagina http o https.": "That address is not valid. Use an http or https page.",
+  "Navega sitios web desde una ventana del dashboard. Algunos sitios pueden impedir la vista integrada; en ese caso puedes abrirlos aparte.": "Browse websites from a dashboard window. Some sites may block embedded viewing; in that case you can open them separately.",
+  "Recargar vista": "Reload view",
+  "Elegir carpeta": "Choose folder",
+  "Cambiar imagen": "Change image",
+  "Abrir imagen": "Open image",
+  "Guardar y limpiar": "Save and clear",
+  "Guardar copia": "Save a copy",
+  "Limpiar borrador": "Clear draft",
+  "Crear task": "Create task",
+  "Abrir ajustes del modo seguro": "Open safe mode settings",
+  "Carpetas del dashboard": "Dashboard folders",
+  "Todavía no hay carpetas para mostrar.": "There are no folders to show yet.",
+  "Esta carpeta todavía está vacía.": "This folder is still empty.",
+  "Buscar dentro del cuaderno...": "Search this notebook...",
+  "Arrastra notas para moverlas adentro y arrastra cuadernos para reordenarlos.": "Drag notes into notebooks and drag notebooks to reorder them.",
+  "Vista estante": "Shelf view",
+  "Vista lista": "List view",
+  "Todavía no veo grupos. Crea una carpeta o usa Nuevo grupo y el cuaderno aparece solo.": "No groups yet. Create a folder or use New group and the notebook will appear automatically.",
+  "Todavia no veo grupos. Crea una carpeta o usa Nuevo grupo desde el Centro de controles.": "No groups yet. Create a folder or use New group from the Control Center.",
+  "Este cuaderno todavia esta vacio. Puedes crear la primera nota desde el Centro de controles o arrastrarla desde el lateral.": "This notebook is still empty. Create the first note from the Control Center or drag it in from the sidebar.",
+  "Selecciona al menos un libro.": "Select at least one book.",
+  "Elegir estilo de tapa": "Choose cover style",
+  "Seguir tema": "Follow theme",
+  "Usar el orden automático de tapas": "Use automatic cover order",
+  "Elegir color de libro": "Choose book color",
+  "Reset libro": "Reset book",
+  "Arrastra un libro aquí para crear otro estante.": "Drag a book here to create another shelf.",
+  "Click en cualquier día para abrir o crear el journal correspondiente.": "Click any day to open or create its journal entry.",
+  "Atajos a lo último que tocaste en tus cuadernos y journal.": "Shortcuts to your latest notebook and journal activity.",
+  "Todavía no encontré notas en las carpetas configuradas. Los botones de arriba ya están listos para arrancar.": "No notes were found in the configured folders yet. Use the buttons above to get started.",
+  "Vista de notas": "Notes view",
+  "Agrega un atajo desde el menú ⋮ del panel.": "Add a shortcut from the window's ⋮ menu.",
+  "Arrastra una nota aquí o usa el menú ⋮ para fijar una.": "Drag a note here or pin one from the ⋮ menu.",
+  "Arrastra una nota aquí o agrégala desde el menú ⋮ del panel.": "Drag a note here or add one from the window's ⋮ menu.",
+  "Cargando nota...": "Loading note...",
+  "Título opcional": "Optional title",
+  "Título de la nota rápida": "Quick note title",
+  "Escribí acá sin pensar demasiado. Se guarda como borrador hasta que lo conviertas en nota.": "Write freely here. It stays as a draft until you turn it into a note.",
+  "Borrador de nota rápida": "Quick note draft",
+  "Guardar nota": "Save note",
+  "Guardar dashboard": "Save dashboard",
+  "Guarda este estado completo del tablero con un nombre. Si escribes uno existente, se actualiza.": "Save the complete dashboard state with a name. Enter an existing name to update it.",
+  "Colegio": "School",
+  "Cambia el nombre del tablero guardado. No modifica las ventanas ni el layout.": "Change the saved dashboard name. This does not change its windows or layout.",
+  "Trabajo": "Work",
+  "Renombrar": "Rename",
+  "Esta ventana está vacía. Arrastra notas, imágenes, canvas o carpetas del vault para agregarlas acá.": "This window is empty. Drag vault notes, images, canvases, or folders here to add them.",
+  "Carpeta": "Folder",
+  "Abrir": "Open",
+  "Cargando contenido...": "Loading content...",
+  "Este mural está vacío. Arrastra un canvas desde el lateral o usa Canvas activo.": "This canvas window is empty. Drag a canvas from the sidebar or use Active canvas.",
+  "Leyendo estructura del mural...": "Reading canvas structure...",
+  "No pude leer este canvas, pero puedes abrirlo igual desde el mural.": "This canvas could not be read, but you can still open it from the window.",
+  "No pude previsualizar este canvas.": "This canvas could not be previewed.",
+  "Todavía no veo suficientes enlaces entre notas para dibujar un graph útil.": "There are not enough links between notes to draw a useful graph yet.",
+  "Esta ventana muestra una nota del vault. Arrastra una nota (.md) dentro del dashboard o elegí una manualmente.": "This window displays a vault note. Drag a note (.md) onto the dashboard or choose one manually.",
+  "Elegir nota": "Choose note",
+  "Click para abrir en el editor completo": "Click to open in the full editor",
+  "Imagen": "Image",
+  "La imagen ya no existe o fue movida. Arrastra otra imagen para reemplazarla.": "This image no longer exists or was moved. Drag another image here to replace it.",
+  "(sin carpeta)": "(no folder)",
+  "Cambiar": "Change",
+  "Elegí una carpeta con imágenes": "Choose an image folder",
+  "No hay imágenes en esta carpeta": "There are no images in this folder",
+  "Tipo de bloque": "Block type",
+  "Agregar bloque": "Add block",
+  "+ Agregar bloque": "+ Add block",
+  "Texto": "Text",
+  "Escribe algo...": "Write something...",
+  "Título grande": "Large heading",
+  "Subtítulo": "Subheading",
+  "Lista numerada": "Numbered list",
+  "Item de lista": "List item",
+  "Item numerado": "Numbered item",
+  "Tarea": "Task",
+  "Tarea pendiente": "Pending task",
+  "Cita": "Quote",
+  "Cita o pensamiento": "Quote or thought",
+  "Mensaje destacado": "Highlighted message",
+  "Código": "Code",
+  "Separador": "Divider",
+  "Aviso": "Warning",
+  "Éxito": "Success",
+  "Abrir TaskNotes": "Open TaskNotes",
+  "Abrir Notion Bases": "Open Notion Bases",
+  "Todavía no veo tasks abiertas. Usa el + para crear la primera.": "There are no open tasks yet. Use + to create the first one.",
+  "No pude cargar las tasks del vault en este momento.": "Vault tasks could not be loaded right now.",
+  "Checkboxes reales de Obsidian para marcar y abrir lo pendiente sin salir del dashboard.": "Real Obsidian checkboxes for completing and opening tasks without leaving the dashboard.",
+  "No encontré tareas pendientes con checkbox en tus notas.": "No unchecked tasks were found in your notes.",
+  "No pude cargar las tareas del vault en este momento.": "Vault tasks could not be loaded right now.",
+  "Monta una vista real de TaskNotes. También puedes arrastrar cualquiera de sus archivos .base al tablero.": "Embeds a real TaskNotes view. You can also drag any of its .base files onto the dashboard.",
+  "Monta una base real de Notion Bases. También puedes arrastrar su archivo _database.md al tablero.": "Embeds a real Notion Bases database. You can also drag its _database.md file onto the dashboard.",
+  "Switches, sliders, acciones táctiles y estado de plugins populares.": "Switches, sliders, quick actions, and the status of popular plugins.",
+  "Consejo extra de la mascota": "Another tip from your pet",
+  "Color y transparencia": "Color and opacity",
+  "Color general": "Global color",
+  "Color general de ventanas en hexadecimal": "Global window color in hexadecimal",
+  "Opacidad general": "Global opacity",
+  "Reset": "Reset",
+  "Fondo de notas embebidas": "Embedded note background",
+  "Fondo del tablero": "Dashboard background",
+  "Color inicial": "Start color",
+  "Color final": "End color",
+  "Color": "Color",
+  "Escribí aquí... se guarda automáticamente.": "Write here... it saves automatically.",
+  "Ángulo": "Angle",
+  "Arrastra una imagen al tablero en modo edición para usarla, o configura la ruta en Ajustes.": "Drag an image onto the dashboard in edit mode, or set its path in Settings.",
+  "Usa el fondo que defina el theme activo (si no trae, usa el color del tablero).": "Use the active theme's background. If it has none, use the dashboard color.",
+  "Herramientas": "Tools",
+  "Recargar templates": "Reload templates",
+  "Abrir ajustes": "Open settings",
+  "En ajustes puedes cambiar nombre del dashboard, carpetas, plantillas, semana inicial, nombre de la mascota y grupos. Los packs nuevos aparecen al recargarlos.": "In Settings you can change the dashboard name, folders, templates, first day of the week, pet name, and groups. Reload to see newly added packs.",
+  "Chico": "Small",
+  "Normal": "Medium",
+  "Grande": "Large",
+  "Separadas": "Spaced",
+  "Pegadas": "Tight",
+  "Libro portada": "Cover book",
+  "Liso con etiqueta": "Label cover",
+  "Espiral": "Spiral",
+  "Marcador": "Bookmark",
+  "Diario": "Journal",
+  "Archivador": "Binder",
+  "Bolsillo": "Pocket",
+  "Pestañas": "Tabs",
+  "Libro oscuro": "Dark book",
+  "Sin emoji": "No emoji",
+  "Maceta": "Potted plant",
+  "Lectura": "Reading",
+  "Ideas": "Ideas",
+  "Arte": "Art",
+  "Laboratorio": "Lab",
+  "Brillo": "Sparkle",
+  "Noche": "Night",
+  "Campo": "Field",
+  "Automática": "Automatic",
+  "Clásica serif": "Classic serif",
+  "Clásica limpia": "Classic sans",
+  "Moderna suave": "Soft modern",
+  "Mano alzada": "Handwritten",
+  "Anotación": "Notes handwriting",
+  "Cute redondeada": "Cute rounded",
+  "Gruesa cozy": "Cozy bold",
+  "Poster gruesa": "Bold poster",
+  "Recientes": "Recent",
+  "Favoritas": "Favorites",
+  "No pude leer esa nota arrastrada desde el lateral.": "That note could not be read from the sidebar drag.",
+  "Arrastra una imagen del vault para usarla como fondo.": "Drag a vault image here to use it as the background.",
+  "Arrastra una nota, una vista de TaskNotes, una base de Notion, una imagen o una carpeta.": "Drag a note, TaskNotes view, Notion base, image, or folder.",
+  "La nota todavía está cargando. Probá soltar la imagen otra vez.": "The note is still loading. Try dropping the image again.",
+  "No pude ubicar el punto de inserción dentro de la nota.": "The insertion point inside the note could not be found.",
+  "No pude leer la imagen de la galería.": "The gallery image could not be read.",
+  "Arrastra una imagen del vault para reemplazar esta ventana.": "Drag a vault image here to replace this window.",
+  "No pude actualizar esa tarea.": "That task could not be updated.",
+  "Reset cancelado. No se modificó nada.": "Reset canceled. Nothing was changed.",
+  "Dashboard restablecido. Tus notas no fueron modificadas.": "Dashboard reset. Your notes were not changed.",
+  "No encontré ese tablero guardado.": "That saved dashboard could not be found.",
+  "Ya existe otro tablero con ese nombre.": "Another dashboard already has that name.",
+  "No encontré ese dashboard guardado.": "That saved dashboard could not be found.",
+  "Esa ventana ya existe en el tablero.": "That window is already on the dashboard.",
+  "No hay espacio libre ahí para crear esa ventana.": "There is no free space there for this window.",
+  "Ese contenido ya estaba dentro de la ventana.": "That content is already in the window.",
+  "Contenido agregado a la ventana.": "Content added to the window.",
+  "Abre una nota, imagen o canvas y después usa Activo.": "Open a note, image, or canvas, then use Active.",
+  "Esta ventana mural solo acepta archivos .canvas.": "This canvas window only accepts .canvas files.",
+  "Necesitas al menos un estante para mostrar los cuadernos.": "You need at least one shelf to display notebooks.",
+  "Necesito una imagen del vault para usarla como fondo.": "Choose a vault image to use as the background.",
+  "Fondo del encabezado actualizado.": "Header background updated.",
+  "Necesito una imagen del vault para usarla como fondo general.": "Choose a vault image to use as the dashboard background.",
+  "Fondo general actualizado.": "Dashboard background updated.",
+  "No pude abrir el graph nativo en esta versión de Obsidian.": "The native graph could not be opened in this version of Obsidian.",
+  "No encontré notas nuevas para fijar.": "No new notes were found to pin.",
+  "No pude fijar esa nota.": "That note could not be pinned.",
+  "Nota fijada.": "Note pinned.",
+  "Esas notas ya estaban dentro de ese cuaderno o no eran archivos movibles.": "Those notes are already in that notebook or cannot be moved.",
+  "Movimiento cancelado. No se modificó ninguna nota.": "Move canceled. No notes were changed.",
+  "Esas notas ya estaban dentro de ese cuaderno.": "Those notes are already in that notebook.",
+  "No pude mover la nota al cuaderno.": "The note could not be moved to the notebook.",
+  "Fijar nota": "Pin note",
+  "Fijar": "Pin",
+  "> Nota vacía.": "> Empty note.",
+  "Pega la ruta de una nota markdown. Si dejas el valor sugerido, se fija la nota actual.": "Paste the path of a Markdown note. Keep the suggested value to pin the current note.",
+  "Necesito una ruta de nota para fijarla.": "Enter a note path to pin it.",
+  "Necesito la ruta de una nota markdown existente.": "Enter the path of an existing Markdown note.",
+  "Esa nota ya está fijada.": "That note is already pinned.",
+  "No pude renderizar esta nota fija.": "This pinned note could not be rendered.",
+  "No pude abrir ese atajo.": "That shortcut could not be opened.",
+  "No encontré la nota de esa tarea.": "The note for that task could not be found.",
+  "Ya existe un archivo con ese nombre.": "A file with that name already exists.",
+  "Quick note creada.": "Quick note created.",
+  "La nota rápida está vacía.": "The quick note is empty.",
+  "Borrador limpio.": "Draft cleared.",
+  "Nueva task": "New task",
+  "Task importante": "Important task",
+  "Se crea como una nota dentro de la carpeta de tasks para que puedas sumarle contexto.": "Creates a note in the tasks folder so you can add more context.",
+  "Se crea una carpeta nueva y el cuaderno aparece solo en el dashboard.": "Creates a new folder and automatically adds its notebook to the dashboard.",
+  "Crear grupo": "Create group",
+  "Elegí un título para la nota. Si ya existe, se crea una copia numerada.": "Choose a note title. If it already exists, a numbered copy is created.",
+  "Nueva idea": "New idea",
+  "Proyectos": "Projects",
+  "Aprendizaje": "Learning",
+  "Capturas, bocetos y conceptos que todavía están creciendo.": "Captures, sketches, and ideas that are still taking shape.",
+  "Espacio para tareas activas, avances y próximos pasos.": "Space for active tasks, progress, and next steps.",
+  "Clases, resúmenes, lecturas y material para estudiar.": "Classes, summaries, reading, and study material.",
+  "La nota de esa task ya no existe.": "The note for that task no longer exists.",
+  "La nota de esa tarea ya no existe.": "The note for that task no longer exists.",
+  "No pude encontrar esa tarea en la nota.": "That task could not be found in the note.",
+  "Notas/mi-nota.md": "Notes/my-note.md",
+  "Assets/fondo-dashboard.png": "Assets/dashboard-background.png",
+  "Arrastra una nota desde el lateral y soltala sobre un cuaderno para guardarla adentro.": "Drag a note from the sidebar onto a notebook to move it there.",
+  "En Cuadernos puedes cambiar entre Estante y Lista segun quieras ver portadas o revisar rapido.": "In Notebooks, switch between Shelf and List depending on how you want to browse.",
+  "El menu de tres puntos del dashboard guarda las acciones menos frecuentes para despejar la vista.": "The dashboard's three-dot menu keeps less common actions out of the way.",
+  "Usa Quick note cuando quieras capturar una idea sin decidir todavia en que cuaderno va.": "Use Quick note to capture an idea before deciding which notebook it belongs in.",
+  "En modo editar puedes mover ventanas y acomodar el tablero sin tocar tus notas.": "In edit mode, move windows and arrange the dashboard without changing your notes.",
+  "Si una ventana se ve muy fuerte, baja su transparencia desde Personalizar.": "If a window looks too strong, lower its opacity in Customize.",
+  "El journal de hoy sirve como bandeja de entrada para ordenar lo que aparezca durante el dia.": "Today's journal works as an inbox for anything that comes up during the day.",
+  "Las notas fijas son buenas para dejar a mano mapas, listas o archivos que abres todo el tiempo.": "Pinned notes keep frequently used maps, lists, and files within reach.",
+  "Todavía no hay tips cargados.": "There are no tips yet.",
+  "Línea": "Line",
+  "Marcar": "Complete",
+  "También puedes soltar notas aquí.": "You can also drop notes here.",
+  "Activo.": "Active.",
+  "No activo.": "Inactive.",
+  "No disponible.": "Unavailable.",
+  "Planta": "Plant",
+  "Archivo": "File",
+  "archivo": "file",
+  "Atajo": "Shortcut",
+  "Tareas": "Tasks",
+  "Dejar vacío para todo el vault": "Leave empty to use the whole vault",
+  "Activo · arrastra al tablero": "Active · drag onto dashboard",
+  "No activo": "Inactive",
+  "Todavía no hay texto visible para esta nota.": "There is no visible text in this note yet.",
+  "Este cuaderno todavía está vacío. Puedes crear la primera nota o arrastrarla desde el lateral.": "This notebook is still empty. Create the first note or drag one in from the sidebar.",
+  "Haz click en uno o varios libros. Con Shift puedes seleccionar varios seguidos.": "Click one or more books. Hold Shift to select a range.",
+  "Usar tapa automática": "Use automatic cover",
+  "Emoji para la tapa del libro": "Book cover emoji",
+  "Todavía no hay notas favoritas. Agrégalas desde el menú del panel o desde Notas fijas.": "There are no favorite notes yet. Add them from the window menu or Pinned notes.",
+  "Todavía no encontré notas en las carpetas configuradas.": "No notes were found in the configured folders yet.",
+  "Borrador guardado automáticamente.": "Draft saved automatically.",
+  "Escribí una idea y queda guardada como borrador.": "Write an idea and it will be saved as a draft.",
+  "Guardando borrador...": "Saving draft...",
+  "Borrador vacío.": "Empty draft.",
+  "Arrastra notas, canvas, imágenes o carpetas del vault para construir esta ventana como quieras.": "Drag vault notes, canvases, images, or folders here to build this window your way.",
+  "Quitar": "Remove",
+  "Carpeta vacía. Sirve igual para reservar un lugar del tablero y soltar contenido después.": "Empty folder. It can still reserve a place on the dashboard for content you add later.",
+  "Arrastra archivos .canvas o imagenes para usarlos como piezas del mural. Si sueltas una imagen sobre un Canvas, se agrega dentro de ese archivo.": "Drag .canvas files or images here as board pieces. Drop an image onto a Canvas to add it inside that file.",
+  "Canvas activo": "Active canvas",
+  "Agregar Canvas activo": "Add active Canvas",
+  "Abrir Canvas aparte": "Open Canvas separately",
+  "Quitar Canvas de la ventana": "Remove Canvas from window",
+  "Nombre del mural": "Canvas board name",
+  "Canvas vacío. Puedes usarlo como base del tablero.": "Empty canvas. You can use it as the foundation of the board.",
+  "No pude leer esta nota.": "This note could not be read.",
+  "No pude montar el graph nativo en este panel. Te dejo una vista simple como respaldo.": "The native graph could not be embedded in this window. A simplified fallback is shown instead.",
+  "No se pudo montar la vista nativa.": "The native view could not be embedded.",
+  "Nota markdown": "Markdown note",
+  "Embed de nota": "Note embed",
+  "No encontré una vista .base de TaskNotes. Abrí TaskNotes una vez para crear sus vistas predeterminadas.": "No TaskNotes .base view was found. Open TaskNotes once to create its default views.",
+  "Todavía no hay una base de Notion Bases. Crea o abre una y después arrastra su _database.md al tablero.": "There is no Notion Bases database yet. Create or open one, then drag its _database.md file onto the dashboard.",
+  "Paleta base": "Base palette",
+  "Color del panel": "Window color",
+  "Arrastra uno o más archivos .canvas a esta ventana.": "Drag one or more .canvas files into this window.",
+  "No encontré contenido válido para soltar en esta ventana.": "No valid content was found to drop into this window.",
+  "tu próxima tarea": "your next task",
+  "guía": "guide",
+  "Capturas": "Captures",
+  "Próximos pasos": "Next steps",
+  "Tip: crea el journal de hoy y úsalo como bandeja de entrada para ordenar después.": "Tip: create today's journal and use it as an inbox to organize later.",
+  "Tip: cuando no hay pendientes, fija una nota clave para tenerla siempre a mano.": "Tip: when nothing is pending, pin a key note to keep it within reach.",
+  "Tip: abre o crea el journal de hoy y déjalo como punto de partida.": "Tip: open or create today's journal and use it as your starting point.",
+  "Tip: usa el journal de hoy como base y reparte después cada idea en su cuaderno.": "Tip: use today's journal as a base, then move each idea to its notebook.",
+  "Tip: crea el journal de hoy para dejar una bandeja de entrada ordenada.": "Tip: create today's journal to keep an organized inbox.",
+  "Hoy": "Today",
+  "Compatible con tareas Markdown y queries del plugin Tasks.": "Works with Markdown tasks and Tasks plugin queries.",
+  "Arrastralo al tablero para montar una base como ventana nativa.": "Drag it onto the dashboard to embed the database as a native window.",
+  "Arrastralo al tablero para montar la vista de tareas como ventana nativa.": "Drag it onto the dashboard to embed the task view as a native window.",
+  "Ideal para paneles con queries y tablas dinamicas.": "Ideal for windows with queries and dynamic tables.",
+  "Complementa el calendario de journals de NestBoard.": "Complements NestBoard's journal calendar.",
+  "NestBoard puede montar boards markdown en ventanas libres.": "NestBoard can embed Markdown boards in freeform windows.",
+  "Las tablas Markdown renderizadas se pueden estilizar dentro del dashboard.": "Rendered Markdown tables can be styled inside the dashboard.",
+  "Usable desde botones de comando y flujos de creacion.": "Available from command buttons and creation workflows.",
+  "Buen candidato para botones de captura personalizados.": "A good fit for custom capture buttons.",
+  "NestBoard detecta notas Excalidraw como material visual.": "NestBoard detects Excalidraw notes as visual content.",
+  "Puede convivir con los tokens visuales del dashboard.": "Works alongside the dashboard's visual tokens.",
+  "Canvas de Obsidian. Click para abrirlo.": "Obsidian canvas. Click to open it.",
+  "Graph nativo de Obsidian embebido dentro del dashboard.": "Native Obsidian graph embedded in the dashboard.",
+  "No pude montar el graph nativo en esta version de Obsidian. Te dejo una vista simple como respaldo.": "The native Obsidian graph could not be embedded. A simplified fallback is shown instead.",
+  "modificar el vault": "modify the vault",
+  "agregar esta imagen a la nota": "add this image to the note",
+  "editar esta nota": "edit this note",
+  "mover notas a un cuaderno": "move notes to a notebook",
+  "crear una carpeta de grupo": "create a group folder",
+  "crear una nota": "create a note",
+  "crear una quick note": "create a quick note",
+  "guardar este borrador como nota": "save this draft as a note",
+  "crear una task": "create a task",
+  "crear el journal": "create the journal entry",
+  "editar el estado de una tarea": "change a task's status",
+  "crear el hub del cuaderno": "create the notebook hub",
+  "Restablecer NestBoard?\n\nEsto solo borra la configuración del plugin: ventanas, dashboards guardados, estilos y ajustes. No borra ni modifica notas del vault.": "Reset NestBoard?\n\nThis only clears plugin settings: windows, saved dashboards, styles, and preferences. It does not delete or modify vault notes.",
+};
+const I18N_EN_RULES = [
+  [/^(\d+) resultado(s?) para "([\s\S]*)"\.$/u, (_match, count, plural, query) => `${count} result${plural} for "${query}".`],
+  [/^(\d+) elemento(s?) dentro del cuaderno\.$/u, (_match, count, plural) => `${count} item${plural} in this notebook.`],
+  [/^Abrir dashboard ([\s\S]+)\. Click derecho para renombrar\.$/u, (_match, name) => `Open ${name} dashboard. Right-click to rename.`],
+  [/^Buscar dentro de ([\s\S]+)$/u, (_match, name) => `Search in ${name}`],
+  [/^General \((\d+)%\)$/u, (_match, value) => `Global (${value}%)`],
+  [/^Ventana creada: ([\s\S]+)$/u, (_match, name) => `Window created: ${name}`],
+  [/^Galer[ií]a creada: ([\s\S]+)$/u, (_match, name) => `Gallery created: ${name}`],
+  [/^Imagen agregada: ([\s\S]+)$/u, (_match, name) => `Image added: ${name}`],
+  [/^Imagen agregada a ([\s\S]+)\.$/u, (_match, name) => `Image added to ${name}.`],
+  [/^Imagen reemplazada: ([\s\S]+)$/u, (_match, name) => `Image replaced: ${name}`],
+  [/^Dashboard actualizado: ([\s\S]+)$/u, (_match, name) => `Dashboard updated: ${name}`],
+  [/^Dashboard guardado: ([\s\S]+)$/u, (_match, name) => `Dashboard saved: ${name}`],
+  [/^Tablero renombrado: ([\s\S]+)$/u, (_match, name) => `Dashboard renamed: ${name}`],
+  [/^Dashboard activo: ([\s\S]+)$/u, (_match, name) => `Active dashboard: ${name}`],
+  [/^(\d+) elementos agregados a la ventana\.$/u, (_match, count) => `${count} items added to the window.`],
+  [/^(\d+) notas fijadas\.$/u, (_match, count) => `${count} notes pinned.`],
+  [/^Nota movida a ([\s\S]+)\.$/u, (_match, name) => `Note moved to ${name}.`],
+  [/^(\d+) notas movidas a ([\s\S]+)\.$/u, (_match, count, name) => `${count} notes moved to ${name}.`],
+  [/^Nota fijada: ([\s\S]+)$/u, (_match, name) => `Note pinned: ${name}`],
+  [/^No pude ejecutar el comando: ([\s\S]+)$/u, (_match, name) => `Could not run command: ${name}`],
+  [/^Ese grupo ya existe: ([\s\S]+)$/u, (_match, name) => `That group already exists: ${name}`],
+  [/^Grupo creado: ([\s\S]+)$/u, (_match, name) => `Group created: ${name}`],
+  [/^Nota creada: ([\s\S]+)$/u, (_match, name) => `Note created: ${name}`],
+  [/^Nota guardada: ([\s\S]+)$/u, (_match, name) => `Note saved: ${name}`],
+  [/^Task creada: ([\s\S]+)$/u, (_match, name) => `Task created: ${name}`],
+  [/^Journal listo para ([\s\S]+)\.$/u, (_match, date) => `Journal ready for ${date}.`],
+  [/^Hub creado para ([\s\S]+)\.$/u, (_match, name) => `Hub created for ${name}.`],
+  [/^(\d+) archivo(s?)$/u, (_match, count, plural) => `${count} file${plural}`],
+  [/^(\d+) nota(s?)$/u, (_match, count, plural) => `${count} note${plural}`],
+  [/^(\d+) elemento(s?) dentro del cuaderno\. Tambi[eé]n puedes soltar notas aqu[ií]\.$/u, (_match, count, plural) => `${count} item${plural} in this notebook. You can also drop notes here.`],
+  [/^[UÚ]ltimo archivo: ([\s\S]+)\. Puedes seguir arrastrando notas dentro para usar esta ventana como colecci[oó]n\.$/u, (_match, name) => `Latest file: ${name}. Keep dragging notes here to use this window as a collection.`],
+  [/^Archivo ([\s\S]+)\. Haz click en Abrir para verlo completo en Obsidian\.$/u, (_match, type) => `${type} file. Click Open to view it in Obsidian.`],
+  [/^Canvas de Obsidian\. Haz click en Abrir para verlo completo\.$/u, () => "Obsidian canvas. Click Open to view it in full."],
+  [/^([\s\S]+) del vault$/u, (_match, type) => `${type} vault file`],
+  [/^Imagen ([\s\S]*) dentro de ([\s\S]+)\.$/u, (_match, extension, folder) => `Image ${extension} in ${folder}.`],
+  [/^Archivo ([\s\S]*) dentro de ([\s\S]+)\.$/u, (_match, extension, folder) => `File ${extension} in ${folder}.`],
+  [/^Abrir ([\s\S]+)$/u, (_match, name) => `Open ${name}`],
+  [/^La ruta ([\s\S]+) ya existe y no es una carpeta\.$/u, (_match, path) => `The path ${path} already exists and is not a folder.`],
+  [/^([\s\S]+) no est[aá] activo\. Act[ií]valo en Plugins de la comunidad y recarga esta ventana\.$/u, (_match, name) => `${name} is inactive. Enable it under Community plugins and reload this window.`],
+  [/^No pude montar ([\s\S]+) dentro del dashboard\. Usa Abrir aparte desde el men[uú] de la ventana\.$/u, (_match, name) => `${name} could not be embedded in the dashboard. Use Open separately from the window menu.`],
+  [/^Marcar ([\s\S]+)$/u, (_match, name) => `Complete ${name}`],
+  [/^Arrastrar ([\s\S]+)$/u, (_match, name) => `Drag ${name}`],
+  [/^Canvas con (\d+) nodos? y (\d+) conexion(?:es)?\.$/u, (_match, nodes, edges) => `Canvas with ${nodes} node${Number(nodes) === 1 ? "" : "s"} and ${edges} connection${Number(edges) === 1 ? "" : "s"}.`],
+  [/^(\d+) libro(s?) seleccionado(s?)$/u, (_match, count, plural) => `${count} book${plural} selected`],
+  [/^Nueva nota para ([\s\S]+)$/u, (_match, name) => `New note for ${name}`],
+  [/^Grupo (\d+)$/u, (_match, number) => `Group ${number}`],
+  [/^Nota rapida ([\s\S]+)$/u, (_match, suffix) => `Quick note ${suffix}`],
+  [/^([\s\S]+)\nArrastra para agregarla al tablero o a una nota\.$/u, (_match, path) => `${path}\nDrag to add it to the dashboard or a note.`],
+  [/^L[ií]nea (\d+)$/u, (_match, line) => `Line ${line}`],
+  [/^([\s\S]+) no pudo leer las tareas ahora mismo\.$/u, (_match, name) => `${name} could not read tasks right now.`],
+  [/^Tip: abre la tarea "([\s\S]+)" desde Pizarra para seguir el hilo sin buscarla a mano\.$/u, (_match, name) => `Tip: open "${name}" from Board to continue without searching for it.`],
+  [/^Tip: tienes una tarea visible aca\. Abrela desde el dashboard: ([\s\S]+)\.$/u, (_match, name) => `Tip: you have a visible task. Open it from the dashboard: ${name}.`],
+  [/^Tip: hay (\d+) tareas en la pizarra\. La primera para revisar es: ([\s\S]+)\.$/u, (_match, count, name) => `Tip: there are ${count} tasks on the board. Review this one first: ${name}.`],
+  [/^Modo seguro activo: no voy a ([\s\S]+)\. Desactivalo en ajustes si queres permitir escrituras\.$/u, (_match, action) => `Safe mode is active: ${action} is blocked. Disable it in Settings to allow changes.`],
+  [/^Mover ([\s\S]+) a "([\s\S]+)"\?\n\nEsto no borra notas, solo cambia su carpeta dentro del vault\.$/u, (_match, count, name) => `Move ${count} to "${name}"?\n\nThis does not delete notes; it only changes their folder in the vault.`],
+];
+function normalizeTranslationKey(value) {
+  return String(value || "").normalize("NFD").replace(/\p{M}/gu, "");
+}
+const I18N_EN_NORMALIZED = Object.fromEntries(
+  Object.entries({ ...I18N_EN, ...I18N_EN_EXTRA }).map(([key, value]) => [normalizeTranslationKey(key), value]),
+);
 const DECORATION_LIBRARY = [
   { id: "flower", label: "Flores", asset: "deco-flower.svg", width: 108, height: 108 },
   { id: "plant", label: "Planta", asset: "deco-plant.svg", width: 126, height: 126 },
@@ -360,6 +992,7 @@ const HIDDEN_THEME_PACK_IDS = new Set([
   "test",
 ]);
 const HIDDEN_THEME_PACK_FOLDERS = new Set([
+  "_shared",
   "2",
   "cozy-classic",
   "minimal-essence",
@@ -376,17 +1009,22 @@ const LEGACY_THEME_PACK_MIGRATIONS = {
 const PANEL_CATALOG = [
   { type: "calendar", label: "Calendario", defaultColumn: "left", defaultHeight: 420, singleton: true, addable: true },
   { type: "shortcuts", label: "Atajos", defaultColumn: "left", defaultHeight: 280, singleton: true, addable: true },
-  { type: "quick_actions", label: "Arranque", defaultColumn: "left", defaultHeight: 320, singleton: true, addable: true },
+  { type: "quick_actions", label: "Arranque", defaultColumn: "left", defaultHeight: 320, singleton: true, addable: false, deprecated: true },
+  { type: "control_center", label: "Centro de controles", defaultColumn: "left", defaultHeight: 720, singleton: true, addable: true },
   { type: "notebooks", label: "Cuadernos", defaultColumn: "center", defaultHeight: 760, singleton: true, addable: true },
   { type: "vault_map", label: "Mapa del vault", defaultColumn: "center", defaultHeight: 420, singleton: true, addable: true },
   { type: "recent", label: "Notas recientes", defaultColumn: "center", defaultHeight: 320, singleton: true, addable: true },
   { type: "pinned", label: "Notas fijas", defaultColumn: "right", defaultHeight: 320, singleton: true, addable: true },
   { type: "tasks", label: "Tasks", defaultColumn: "right", defaultHeight: 500, singleton: true, addable: true },
+  { type: "tasknotes", label: "TaskNotes", defaultColumn: "center", defaultHeight: 560, singleton: false, addable: true },
+  { type: "timer", label: "Temporizador", defaultColumn: "center", defaultHeight: 264, singleton: false, addable: true },
+  { type: "notion_bases", label: "Notion Bases", defaultColumn: "center", defaultHeight: 560, singleton: false, addable: true },
   { type: "pet", label: "Mascota", defaultColumn: "right", defaultHeight: 420, singleton: true, addable: true },
-  { type: "customization", label: "Personalizacion", defaultColumn: "right", defaultHeight: 320, singleton: true, addable: true },
+  { type: "customization", label: "Personalizacion", defaultColumn: "right", defaultHeight: 320, singleton: true, addable: false, deprecated: true },
   { type: "collection", label: "Ventana libre", defaultColumn: "center", defaultHeight: 360, singleton: false, addable: true },
+  { type: "browser", label: "Navegador", defaultColumn: "center", defaultHeight: 560, singleton: false, addable: true },
   { type: "quick_note_draft", label: "Nota rapida", defaultColumn: "center", defaultHeight: 320, singleton: false, addable: true },
-  { type: "canvas_board", label: "Canvas mural", defaultColumn: "center", defaultHeight: 460, singleton: false, addable: false, deprecated: true },
+  { type: "canvas_board", label: "Canvas mural", defaultColumn: "center", defaultHeight: 460, singleton: false, addable: false },
   { type: "graph", label: "Graph", defaultColumn: "center", defaultHeight: 420, singleton: false, addable: true },
   { type: "notes_blocks", label: "Notas (bloques)", defaultColumn: "center", defaultHeight: 420, singleton: false, addable: false, deprecated: true },
   { type: "vault_note", label: "Nota del vault", defaultColumn: "center", defaultHeight: 360, singleton: false, addable: true },
@@ -396,6 +1034,7 @@ const PANEL_CATALOG = [
 ];
 const DEFAULT_PANEL_LAYOUT = [
   { id: "panel-calendar", type: "calendar", column: "left", height: 420 },
+  { id: "panel-control-center", type: "control_center", column: "left", height: 420 },
   { id: "panel-shortcuts", type: "shortcuts", column: "left", height: 280 },
   { id: "panel-notebooks", type: "notebooks", column: "center", height: 760 },
   { id: "panel-pinned", type: "pinned", column: "right", height: 320 },
@@ -409,8 +1048,10 @@ const DEFAULT_PANEL_COLUMNS = [
 const PANEL_GRID_COLUMNS = 12;
 const PANEL_GRID_MIN_W = 2;
 const PANEL_GRID_MIN_H = 3;
+const PANEL_GRID_MAX_H = 320;
 const PANEL_GRID_ROW_HEIGHT = 24;
 const PANEL_GRID_GAP = 18;
+const PANEL_GRID_BOTTOM_RESERVE_ROWS = 10;
 const PANEL_GRID_DEFAULTS = {
   left: { x: 0, w: 3 },
   center: { x: 3, w: 6 },
@@ -464,7 +1105,6 @@ const DEFAULT_SETTINGS = {
   notebookShelfView: "shelf",
   notebookCoverVariant: "a2",
   embeddedNoteBackground: "panel",
-  showAmbientLights: false,
   leftPanelWidth: 248,
   rightPanelWidth: 300,
   panelColumns: DEFAULT_PANEL_COLUMNS.map((item) => ({ ...item })),
@@ -484,6 +1124,21 @@ const DEFAULT_SETTINGS = {
     { id: "proyectos", label: "Proyectos", icon: "🌿", folder: "Proyectos", description: "Espacio para tareas activas, avances y próximos pasos." },
     { id: "aprendizaje", label: "Aprendizaje", icon: "📚", folder: "Notas/Aprendizaje", description: "Clases, resúmenes, lecturas y material para estudiar." },
   ],
+};
+const ENGLISH_DEFAULT_CONTENT = {
+  subtitle: "Your cozy space to capture ideas, plan your month, and care for your corner.",
+  noteTemplate: "# {{title}}\n\n## Main idea\n- \n\n## Next step\n- \n",
+  journalTemplate: "# {{date}}\n\n## Focus for today\n- \n\n## What happened\n\n## Gratitude\n- \n",
+  taskTemplate:
+    "---\n" +
+    "task: true\n" +
+    "status: open\n" +
+    "created: {{date}}\n" +
+    "---\n\n" +
+    "# {{title}}\n\n" +
+    "## Summary\n- \n\n" +
+    "## Next step\n- [ ] \n\n" +
+    "## Notes\n\n",
 };
 
 function cloneDefaultSettings() {
@@ -516,6 +1171,16 @@ function clamp(value, min = 0, max = 100) {
 
 function pad(value) {
   return String(value).padStart(2, "0");
+}
+
+function formatTimerSeconds(value) {
+  const total = Math.max(0, Math.round(Number(value) || 0));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  return hours > 0
+    ? `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`
+    : `${pad(minutes)}:${pad(seconds)}`;
 }
 
 function slugify(value) {
@@ -551,17 +1216,17 @@ function toDateKey(date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-function formatMonthLabel(date) {
-  const text = new Intl.DateTimeFormat(LOCALE, { month: "long", year: "numeric" }).format(date);
+function formatMonthLabel(date, locale = LOCALE) {
+  const text = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(date);
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function formatFriendlyDate(date) {
-  return new Intl.DateTimeFormat(LOCALE, { weekday: "long", day: "numeric", month: "long" }).format(date);
+function formatFriendlyDate(date, locale = LOCALE) {
+  return new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long" }).format(date);
 }
 
-function formatCompactDate(date) {
-  return new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short" }).format(date);
+function formatCompactDate(date, locale = LOCALE) {
+  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(date);
 }
 
 function formatTimestampTitle(date) {
@@ -647,6 +1312,7 @@ function extractDashboardSnapshot(settings) {
   }
   delete snapshot.dashboardProfiles;
   delete snapshot.activeDashboardProfileId;
+  delete snapshot.showAmbientLights;
   return snapshot;
 }
 function createDashboardProfileId(value, existingIds = []) {
@@ -664,10 +1330,14 @@ function panelTypeSupportsBlocks(type) {
   return type === "notes_blocks" || type === "cozy_grid";
 }
 function panelTypeSupportsFilePath(type) {
-  return type === "vault_note" || type === "image_frame";
+  return ["vault_note", "image_frame", "tasknotes", "notion_bases"].includes(type);
 }
 function panelTypeSupportsFolderPath(type) {
   return type === "image_gallery";
+}
+
+function panelTypeSupportsWebUrl(type) {
+  return type === "browser";
 }
 
 function panelTypeSupportsQuickDraft(type) {
@@ -676,6 +1346,20 @@ function panelTypeSupportsQuickDraft(type) {
 
 function normalizeRelativePath(pathValue) {
   return String(pathValue || "").replace(/\\/g, "/").trim();
+}
+
+function normalizeBrowserUrl(value) {
+  const rawValue = String(value || "").trim();
+  if (!rawValue) {
+    return "";
+  }
+  const candidate = /^https?:\/\//iu.test(rawValue) ? rawValue : `https://${rawValue}`;
+  try {
+    const parsed = new URL(candidate);
+    return ["http:", "https:"].includes(parsed.protocol) ? parsed.toString() : "";
+  } catch (_error) {
+    return "";
+  }
 }
 
 function resolveRelativePath(basePath, targetPath) {
@@ -1193,6 +1877,27 @@ function cssColorToRgba(colorValue, opacityPercent = 100) {
   return "";
 }
 
+function resolveCssColorToRgba(element, colorValue, opacityPercent = 100) {
+  const rawValue = String(colorValue || "").trim();
+  if (!rawValue) return "";
+  const direct = cssColorToRgba(rawValue, opacityPercent);
+  if (direct) return direct;
+  if (!(element instanceof HTMLElement) || !element.ownerDocument || typeof window === "undefined" || !window.getComputedStyle) {
+    return "";
+  }
+
+  const probe = element.ownerDocument.createElement("span");
+  probe.setAttribute("aria-hidden", "true");
+  probe.style.position = "absolute";
+  probe.style.visibility = "hidden";
+  probe.style.pointerEvents = "none";
+  probe.style.color = rawValue;
+  element.appendChild(probe);
+  const resolved = window.getComputedStyle(probe).color;
+  probe.remove();
+  return cssColorToRgba(resolved, opacityPercent);
+}
+
 function applyPanelBackgroundPresentation(panel, panelItem, settings = {}) {
   if (!(panel instanceof HTMLElement) || !panelItem) {
     return;
@@ -1206,7 +1911,10 @@ function applyPanelBackgroundPresentation(panel, panelItem, settings = {}) {
   const computedPanelTop = typeof window !== "undefined" && window.getComputedStyle
     ? window.getComputedStyle(panel).getPropertyValue("--cozy-panel-top").trim()
     : "";
-  const effectivePanelColor = panelColor || globalPanelColor || (effectiveOpacity < 100 ? computedPanelTop : "");
+  const computedPanelBottom = typeof window !== "undefined" && window.getComputedStyle
+    ? window.getComputedStyle(panel).getPropertyValue("--cozy-panel-bottom").trim()
+    : "";
+  const effectivePanelColor = panelColor || globalPanelColor;
   const effectivePanelBackground = effectivePanelColor
     ? cssColorToRgba(effectivePanelColor, effectiveOpacity)
     : "";
@@ -1223,6 +1931,25 @@ function applyPanelBackgroundPresentation(panel, panelItem, settings = {}) {
     }
     panel.addClass("has-custom-panel-color");
     panel.toggleClass("has-custom-panel-opacity", effectiveOpacity < 100);
+    return;
+  }
+
+  const opacityTop = resolveCssColorToRgba(panel, computedPanelTop, effectiveOpacity);
+  const opacityBottom = resolveCssColorToRgba(panel, computedPanelBottom || computedPanelTop, effectiveOpacity);
+  if (opacityTop) {
+    const top = opacityTop;
+    const bottom = opacityBottom || opacityTop;
+    panel.style.removeProperty("--cozy-panel-custom-bg");
+    panel.style.removeProperty("--cozy-panel-custom-bg-rgba");
+    panel.style.setProperty("--cozy-panel-custom-opacity", String(effectiveOpacity));
+    panel.style.setProperty("background", `linear-gradient(180deg, ${top}, ${bottom})`, "important");
+    panel.style.setProperty("background-image", `linear-gradient(180deg, ${top}, ${bottom})`, "important");
+    const frameSlice = panel.style.getPropertyValue("--cozy-theme-frame-slice");
+    if (frameSlice) {
+      panel.style.setProperty("--cozy-theme-frame-slice", frameSlice.replace(/\s+fill\b/iu, ""));
+    }
+    panel.removeClass("has-custom-panel-color");
+    panel.addClass("has-custom-panel-opacity");
     return;
   }
 
@@ -1262,16 +1989,16 @@ function normalizeQuickDraftText(value) {
     .slice(0, 200000);
 }
 
-function deriveQuickDraftTitle(text, fallbackDate = new Date()) {
+function deriveQuickDraftTitle(text, fallbackDate = new Date(), fallbackLabel = "Nota rapida") {
   const firstLine = String(text || "")
     .split("\n")
     .map((line) => line.replace(/^#+\s*/u, "").trim())
     .find(Boolean);
-  return sanitizeTitle(firstLine || `Nota rapida ${formatTimestampTitle(fallbackDate)}`, `Nota rapida ${formatTimestampTitle(fallbackDate)}`).slice(0, 96);
+  return sanitizeTitle(firstLine || `${fallbackLabel} ${formatTimestampTitle(fallbackDate)}`, `${fallbackLabel} ${formatTimestampTitle(fallbackDate)}`).slice(0, 96);
 }
 
-function buildQuickDraftMarkdown(title, text, date = new Date()) {
-  const cleanTitle = sanitizeTitle(title, `Nota rapida ${formatTimestampTitle(date)}`);
+function buildQuickDraftMarkdown(title, text, date = new Date(), fallbackLabel = "Nota rapida") {
+  const cleanTitle = sanitizeTitle(title, `${fallbackLabel} ${formatTimestampTitle(date)}`);
   const body = normalizeQuickDraftText(text).trim();
   if (!body) {
     return `# ${cleanTitle}\n\n`;
@@ -1315,8 +2042,45 @@ function panelTypeSupportsItems(type) {
   return ["collection", "canvas_board"].includes(String(type || "").trim());
 }
 
+function normalizeTimerMode(value) {
+  return value === "stopwatch" ? "stopwatch" : "countdown";
+}
+
+function normalizeTimerStyle(value) {
+  return ["digital", "ring", "bar"].includes(value) ? value : "ring";
+}
+
+function normalizeTimerStatus(value) {
+  return ["idle", "running", "paused", "completed"].includes(value) ? value : "idle";
+}
+
+function normalizeTimerDurationMinutes(value) {
+  return clamp(Math.round(Number(value) || 25), 1, 1440);
+}
+
+function normalizeTimerElapsedSeconds(value) {
+  return clamp(Math.round(Number(value) || 0), 0, 365 * 24 * 60 * 60);
+}
+
+function normalizeTimerTaskTitle(value) {
+  return sanitizeTitle(value, "").slice(0, 120);
+}
+
+function getTimerTaskTitle(panel) {
+  const storedTitle = normalizeTimerTaskTitle(panel?.timerTaskTitle);
+  if (storedTitle) return storedTitle;
+  const taskPath = String(panel?.timerTaskPath || "").trim();
+  if (taskPath) {
+    return sanitizeTitle(taskPath.split("/").pop()?.replace(/\.md$/iu, ""), "Tarea");
+  }
+  return sanitizeTitle(panel?.title, "Temporizador");
+}
+
 function normalizeRecentPanelMode(value, fallback = "recent") {
   const normalized = slugify(value);
+  if (normalized === "loose") {
+    return fallback;
+  }
   return RECENT_PANEL_MODES.some((mode) => mode.id === normalized) ? normalized : fallback;
 }
 
@@ -1393,7 +2157,7 @@ function normalizePanelGridHeight(value, fallback = 12) {
   const raw = Number(value);
   const safeFallback = Number.isFinite(Number(fallback)) ? Number(fallback) : 12;
   const n = Number.isFinite(raw) ? raw : safeFallback;
-  return clamp(Math.round(n), PANEL_GRID_MIN_H, 80);
+  return clamp(Math.round(n), PANEL_GRID_MIN_H, PANEL_GRID_MAX_H);
 }
 
 function normalizePanelGridX(value, width, fallback = 0) {
@@ -1606,6 +2370,35 @@ function findAvailablePanelGridPosition(items, width, height, preferredX = 0, pr
   };
 }
 
+function getPanelLayoutEndRow(items = []) {
+  return (Array.isArray(items) ? items : []).reduce((endRow, item) => {
+    if (!item) return endRow;
+    const gridY = normalizePanelGridY(item.gridY, 0);
+    const gridH = normalizePanelGridHeight(item.gridH, panelHeightToGridRows(item.height));
+    return Math.max(endRow, gridY + gridH);
+  }, 0);
+}
+
+/**
+ * Un drop nunca debe fallar solo porque el rectangulo apuntado esta ocupado.
+ * Conserva el tamano completo y busca el hueco libre mas cercano, incluyendo
+ * filas nuevas debajo del contenido actual para que el dashboard pueda crecer.
+ */
+function resolvePanelInsertionPlacement(layout, draggedId, target) {
+  const exactPlacement = normalizePanelTargetRect(target);
+  if (isPanelPlacementAvailable(layout, draggedId, exactPlacement)) {
+    return exactPlacement;
+  }
+  return findAvailablePanelGridPosition(
+    layout,
+    exactPlacement.gridW,
+    exactPlacement.gridH,
+    exactPlacement.gridX,
+    exactPlacement.gridY,
+    draggedId,
+  );
+}
+
 // Map de migraciones de paneles legacy. Si un panel guardado tiene uno de estos tipos,
 // se convierte al tipo destino en lugar de descartarse. Asi respetamos los layouts
 // existentes del usuario aunque deprequemos un tipo.
@@ -1673,9 +2466,23 @@ function normalizePanelLayout(items, options = {}) {
         blocks: panelTypeSupportsBlocks(definition.type) ? (Array.isArray(item?.blocks) ? item.blocks : []) : undefined,
         filePath: panelTypeSupportsFilePath(definition.type) ? String(item?.filePath || "") : undefined,
         folderPath: panelTypeSupportsFolderPath(definition.type) ? String(item?.folderPath || "") : undefined,
+        webUrl: panelTypeSupportsWebUrl(definition.type) ? normalizeBrowserUrl(item?.webUrl) : undefined,
         quickDraftTitle: panelTypeSupportsQuickDraft(definition.type) ? normalizeQuickDraftTitle(item?.quickDraftTitle) : undefined,
         quickDraftText: panelTypeSupportsQuickDraft(definition.type) ? normalizeQuickDraftText(item?.quickDraftText) : undefined,
         quickDraftUpdatedAt: panelTypeSupportsQuickDraft(definition.type) ? Math.max(0, Number(item?.quickDraftUpdatedAt || 0)) : undefined,
+        timerTaskPath: definition.type === "timer" && String(item?.timerTaskPath || "").trim()
+          ? normalizePath(String(item.timerTaskPath).trim())
+          : undefined,
+        timerTaskTitle: definition.type === "timer" ? normalizeTimerTaskTitle(item?.timerTaskTitle) : undefined,
+        timerMode: definition.type === "timer" ? normalizeTimerMode(item?.timerMode) : undefined,
+        timerDurationMinutes: definition.type === "timer" ? normalizeTimerDurationMinutes(item?.timerDurationMinutes) : undefined,
+        timerStyle: definition.type === "timer" ? normalizeTimerStyle(item?.timerStyle) : undefined,
+        timerAccent: definition.type === "timer" ? normalizeOptionalColorHex(item?.timerAccent) : undefined,
+        timerStatus: definition.type === "timer" ? normalizeTimerStatus(item?.timerStatus) : undefined,
+        timerStartedAt: definition.type === "timer" && Number(item?.timerStartedAt) > 0
+          ? Number(item.timerStartedAt)
+          : 0,
+        timerElapsedSeconds: definition.type === "timer" ? normalizeTimerElapsedSeconds(item?.timerElapsedSeconds) : undefined,
         imageAspectRatio: definition.type === "image_frame"
           ? (Number.isFinite(Number(item?.imageAspectRatio)) && Number(item.imageAspectRatio) > 0
               ? Number(item.imageAspectRatio)
@@ -1847,7 +2654,7 @@ function normalizeSettings(rawData) {
   settings.embeddedNoteBackground = ["panel", "default"].includes(settings.embeddedNoteBackground)
     ? settings.embeddedNoteBackground
     : defaults.embeddedNoteBackground;
-  settings.showAmbientLights = Boolean(settings.showAmbientLights);
+  delete settings.showAmbientLights;
   settings.leftPanelWidth = clamp(Number(settings.leftPanelWidth ?? defaults.leftPanelWidth), 220, 460);
   settings.rightPanelWidth = clamp(Number(settings.rightPanelWidth ?? defaults.rightPanelWidth), 240, 460);
   settings.panelLayout = normalizePanelLayout(settings.panelLayout);
@@ -1891,8 +2698,10 @@ function normalizeSettings(rawData) {
   return settings;
 }
 
-function getWeekHeaders(startsMonday) {
-  const sundayStart = ["Dom", "Lun", "Mar", "Mie", "Jue", "Vie", "Sab"];
+function getWeekHeaders(startsMonday, locale = "es-AR") {
+  const sundayStart = String(locale).toLowerCase().startsWith("en")
+    ? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    : ["Dom", "Lun", "Mar", "Mie", "Jue", "Vie", "Sab"];
   return startsMonday ? [...sundayStart.slice(1), sundayStart[0]] : sundayStart;
 }
 
@@ -1926,6 +2735,7 @@ class TextPromptModal extends Modal {
   constructor(app, options) {
     super(app);
     this.options = options;
+    this.plugin = getActiveNestBoardPlugin(app);
     this.resolved = false;
   }
 
@@ -1972,6 +2782,7 @@ class TextPromptModal extends Modal {
       text: this.options.confirmLabel || "Guardar",
     });
     confirmButton.addEventListener("click", () => this.submit());
+    this.plugin?.translateElement(contentEl);
   }
 
   submit() {
@@ -2069,26 +2880,26 @@ class CustomLinkModal extends Modal {
       const type = typeSelect.value;
       if (type === "link") {
         targetInput.placeholder = "https://..., mailto:... u obsidian://...";
-        helper.setText("Abre un link externo o un URI de Obsidian.");
+        helper.setText(this.plugin.t("Abre un link externo o un URI de Obsidian."));
         return;
       }
       if (type === "command") {
         targetInput.placeholder = "workspace:toggle-left-sidebar";
-        helper.setText("Usa el command id de Obsidian o de otro plugin.");
+        helper.setText(this.plugin.t("Usa el command id de Obsidian o de otro plugin."));
         return;
       }
       if (type === "note") {
         targetInput.placeholder = "Notas/Ideas/mi-nota.md";
-        helper.setText("Abre una nota concreta por ruta.");
+        helper.setText(this.plugin.t("Abre una nota concreta por ruta."));
         return;
       }
       if (type === "folder") {
         targetInput.placeholder = "Notas/Ideas";
-        helper.setText("Abre el cuaderno o carpeta como navegador de notas.");
+        helper.setText(this.plugin.t("Abre el cuaderno o carpeta como navegador de notas."));
         return;
       }
-      targetInput.placeholder = "Destino libre";
-      helper.setText("Modo avanzado. Si no coincide con otro tipo, intenta abrirlo igual.");
+      targetInput.placeholder = this.plugin.t("Destino libre");
+      helper.setText(this.plugin.t("Modo avanzado. Si no coincide con otro tipo, intenta abrirlo igual."));
     };
     updateHelper();
     typeSelect.addEventListener("change", updateHelper);
@@ -2119,7 +2930,7 @@ class CustomLinkModal extends Modal {
       const label = sanitizeTitle(nameInput.value, "Atajo");
       const target = String(targetInput.value || "").trim();
       if (!target) {
-        helper.setText("Necesito un destino o acción para este botón.");
+        helper.setText(this.plugin.t("Necesito un destino o acción para este botón."));
         helper.addClass("is-error");
         return;
       }
@@ -2137,6 +2948,7 @@ class CustomLinkModal extends Modal {
     });
 
     window.setTimeout(() => nameInput.focus(), 30);
+    this.plugin.translateElement(contentEl);
   }
 
   onClose() {
@@ -2337,6 +3149,7 @@ class PanelTitleModal extends Modal {
       });
       this.close();
     });
+    this.plugin.translateElement(contentEl);
 
     window.setTimeout(() => titleInput.inputEl.focus(), 30);
   }
@@ -2380,6 +3193,212 @@ class DecorationPickerModal extends Modal {
       image.src = this.plugin.getDecorationAssetUrl(item.id);
       option.createEl("strong", { text: item.label });
     });
+    this.plugin.translateElement(contentEl);
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+}
+
+class TimerPanelModal extends Modal {
+  constructor(app, plugin, panel) {
+    super(app);
+    this.plugin = plugin;
+    this.panel = panel;
+    this.tasks = [];
+  }
+
+  async onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.addClass("cozy-nest-modal", "cozy-nest-link-modal", "cozy-nest-timer-modal");
+    contentEl.createEl("h2", { text: "Configurar temporizador" });
+    contentEl.createEl("p", {
+      cls: "cozy-nest-modal-copy",
+      text: "El reloj puede funcionar solo o registrar cada sesion dentro de una tarea de TaskNotes.",
+    });
+
+    const form = contentEl.createDiv({ cls: "cozy-nest-link-form" });
+    const titleField = form.createDiv({ cls: "cozy-nest-link-field" });
+    titleField.createEl("label", { cls: "cozy-nest-link-label", text: "Nombre del reloj local" });
+    const titleInput = titleField.createEl("input", {
+      cls: "cozy-nest-link-input",
+      attr: {
+        type: "text",
+        value: String(this.panel?.title || ""),
+        placeholder: "Ejercicio, meditar, lectura...",
+      },
+    });
+    const titleHint = titleField.createEl("span", {
+      cls: "cozy-nest-link-hint",
+      text: "Si vinculas una tarea, el titulo usara exactamente el nombre de TaskNotes.",
+    });
+
+    const taskField = form.createDiv({ cls: "cozy-nest-link-field" });
+    taskField.createEl("label", { cls: "cozy-nest-link-label", text: "Tarea de TaskNotes" });
+    const taskSelect = taskField.createEl("select", { cls: "cozy-nest-link-input" });
+    taskSelect.createEl("option", { value: "", text: "Sin tarea vinculada" });
+    const loadingOption = taskSelect.createEl("option", { value: "__loading__", text: "Cargando tareas..." });
+    loadingOption.disabled = true;
+    taskSelect.value = "__loading__";
+    const syncTaskTitleControl = () => {
+      const selectedTask = this.tasks.find((task) => task.path === taskSelect.value);
+      const linkedTitle = selectedTask?.title
+        || (taskSelect.value && taskSelect.value !== "__loading__"
+          ? normalizeTimerTaskTitle(this.panel?.timerTaskTitle) || sanitizeTitle(taskSelect.value.split("/").pop()?.replace(/\.md$/iu, ""), "Tarea")
+          : "");
+      const isLinked = Boolean(taskSelect.value && taskSelect.value !== "__loading__");
+      titleInput.disabled = isLinked;
+      titleField.toggleClass("is-task-linked", isLinked);
+      if (isLinked) {
+        titleInput.value = linkedTitle;
+        titleHint.setText("El titulo sera exactamente el nombre de esta tarea.");
+      } else {
+        if (!titleInput.value || titleInput.value === normalizeTimerTaskTitle(this.panel?.timerTaskTitle)) {
+          titleInput.value = sanitizeTitle(this.panel?.title, "Temporizador");
+        }
+        titleHint.setText("Si vinculas una tarea, el titulo usara exactamente el nombre de TaskNotes.");
+      }
+    };
+    taskSelect.addEventListener("change", syncTaskTitleControl);
+
+    const modeField = form.createDiv({ cls: "cozy-nest-link-field" });
+    modeField.createEl("label", { cls: "cozy-nest-link-label", text: "Tipo de reloj" });
+    const modeSelect = modeField.createEl("select", { cls: "cozy-nest-link-input" });
+    [
+      { value: "countdown", label: "Cuenta regresiva" },
+      { value: "stopwatch", label: "Cronometro" },
+    ].forEach(({ value, label }) => modeSelect.createEl("option", { value, text: label }));
+    modeSelect.value = normalizeTimerMode(this.panel?.timerMode);
+
+    const durationField = form.createDiv({ cls: "cozy-nest-link-field" });
+    durationField.createEl("label", { cls: "cozy-nest-link-label", text: "Duracion (minutos)" });
+    const durationInput = durationField.createEl("input", {
+      cls: "cozy-nest-link-input",
+      attr: {
+        type: "number",
+        min: "1",
+        max: "1440",
+        step: "1",
+        value: String(normalizeTimerDurationMinutes(this.panel?.timerDurationMinutes)),
+      },
+    });
+    const syncDurationField = () => {
+      const isCountdown = normalizeTimerMode(modeSelect.value) === "countdown";
+      durationField.toggleClass("is-hidden", !isCountdown);
+      durationInput.disabled = !isCountdown;
+    };
+    modeSelect.addEventListener("change", syncDurationField);
+    syncDurationField();
+
+    const styleField = form.createDiv({ cls: "cozy-nest-link-field" });
+    styleField.createEl("label", { cls: "cozy-nest-link-label", text: "Estilo visual" });
+    const styleSelect = styleField.createEl("select", { cls: "cozy-nest-link-input" });
+    [
+      { value: "ring", label: "Circular" },
+      { value: "digital", label: "Digital" },
+      { value: "bar", label: "Barra" },
+    ].forEach(({ value, label }) => styleSelect.createEl("option", { value, text: label }));
+    styleSelect.value = normalizeTimerStyle(this.panel?.timerStyle);
+
+    const colorField = form.createDiv({ cls: "cozy-nest-link-field" });
+    colorField.createEl("label", { cls: "cozy-nest-link-label", text: "Color del reloj" });
+    const colorRow = colorField.createDiv({ cls: "cozy-nest-link-field-inline" });
+    const colorInput = colorRow.createEl("input", {
+      cls: "cozy-nest-link-input",
+      attr: {
+        type: "text",
+        value: String(this.panel?.timerAccent || ""),
+        placeholder: "usar color del tema",
+      },
+    });
+    const colorPicker = colorRow.createEl("input", {
+      cls: "cozy-nest-link-input",
+      attr: {
+        type: "color",
+        value: normalizeColorHex(this.panel?.timerAccent, "#7f9e73"),
+        "aria-label": "Elegir color del reloj",
+      },
+    });
+    colorPicker.addEventListener("input", () => {
+      colorInput.value = colorPicker.value;
+    });
+    colorInput.addEventListener("input", () => {
+      const normalized = normalizeOptionalColorHex(colorInput.value);
+      if (normalized) colorPicker.value = normalized;
+    });
+    const clearColorButton = colorRow.createEl("button", {
+      cls: "cozy-nest-inline-button",
+      text: "Usar tema",
+    });
+    clearColorButton.addEventListener("click", () => {
+      colorInput.value = "";
+    });
+
+    const actions = contentEl.createDiv({ cls: "cozy-nest-modal-actions" });
+    const cancelButton = actions.createEl("button", {
+      cls: "cozy-nest-inline-button",
+      text: "Cancelar",
+    });
+    cancelButton.addEventListener("click", () => this.close());
+    const saveButton = actions.createEl("button", {
+      cls: "cozy-nest-inline-button mod-cta",
+      text: "Guardar",
+    });
+    saveButton.addEventListener("click", async () => {
+      const nextTaskPath = taskSelect.value === "__loading__" ? String(this.panel?.timerTaskPath || "") : taskSelect.value;
+      const selectedTask = this.tasks.find((task) => task.path === nextTaskPath);
+      const selectedTaskTitle = selectedTask?.title
+        || (nextTaskPath
+          ? normalizeTimerTaskTitle(this.panel?.timerTaskTitle) || sanitizeTitle(nextTaskPath.split("/").pop()?.replace(/\.md$/iu, ""), "Tarea")
+          : "");
+      const nextMode = normalizeTimerMode(modeSelect.value);
+      const nextDuration = normalizeTimerDurationMinutes(durationInput.value);
+      const changesRunningClock = this.panel?.timerStatus === "running" && (
+        nextTaskPath !== String(this.panel?.timerTaskPath || "")
+        || nextMode !== normalizeTimerMode(this.panel?.timerMode)
+        || nextDuration !== normalizeTimerDurationMinutes(this.panel?.timerDurationMinutes)
+      );
+      if (changesRunningClock) {
+        await this.plugin.pauseTimerPanel(this.panel.id, { silentRefresh: true });
+      }
+      await this.plugin.updatePanel(this.panel.id, {
+        title: selectedTaskTitle || String(titleInput.value || "").trim() || "Temporizador",
+        timerTaskPath: nextTaskPath,
+        timerTaskTitle: selectedTaskTitle,
+        timerMode: nextMode,
+        timerDurationMinutes: nextDuration,
+        timerStyle: normalizeTimerStyle(styleSelect.value),
+        timerAccent: colorInput.value,
+      });
+      this.close();
+    });
+
+    try {
+      this.tasks = await this.plugin.getTaskNotesTasks();
+    } catch (_) {
+      this.tasks = [];
+    }
+    loadingOption.remove();
+    this.tasks.forEach((task) => {
+      const option = taskSelect.createEl("option", {
+        value: task.path,
+        text: task.title || task.path,
+      });
+      if (task.completed) option.text += " - completada";
+    });
+    const currentTaskPath = String(this.panel?.timerTaskPath || "");
+    if (currentTaskPath && !this.tasks.some((task) => task.path === currentTaskPath)) {
+      taskSelect.createEl("option", {
+        value: currentTaskPath,
+        text: normalizeTimerTaskTitle(this.panel?.timerTaskTitle) || currentTaskPath,
+      });
+    }
+    taskSelect.value = currentTaskPath;
+    syncTaskTitleControl();
+    this.plugin.translateElement(contentEl);
+    if (!currentTaskPath) window.setTimeout(() => titleInput.focus(), 30);
   }
 
   onClose() {
@@ -2400,7 +3419,7 @@ class AddWindowModal extends Modal {
     contentEl.createEl("h2", { text: "Agregar ventana" });
     contentEl.createEl("p", {
       cls: "cozy-nest-modal-copy",
-      text: "Crea una ventana libre para soltar contenido de Obsidian adentro, o vuelve a sumar modulos que no esten en pantalla.",
+      text: "Suma ventanas de contenido, herramientas o un navegador web al dashboard.",
     });
 
     const availablePanels = this.plugin.getAddablePanelDefinitions();
@@ -2423,7 +3442,11 @@ class AddWindowModal extends Modal {
 
     const PANEL_HINTS = {
       collection: "Ventana libre para soltar notas/carpetas del vault y verlas embebidas.",
+      browser: "Navega sitios web desde una ventana del dashboard. Algunos sitios pueden impedir la vista integrada; en ese caso puedes abrirlos aparte.",
       vault_note: "Muestra una nota real del vault con renderizado Obsidian. Editala inline o abrila en el editor completo. Tip: arrastrar una nota al dashboard crea una ventana asi.",
+      tasknotes: "Monta una vista real de TaskNotes. Tambien puedes arrastrar cualquiera de sus archivos .base al tablero.",
+      timer: "Reloj visual independiente. Puede funcionar solo o registrar el tiempo directamente en una tarea de TaskNotes.",
+      notion_bases: "Monta una base real de Notion Bases. Tambien puedes arrastrar su archivo _database.md al tablero.",
       graph: "Vista compacta del graph con las conexiones de tu vault.",
       quick_note_draft: "Un borrador seguro para escribir ideas rapidas y convertirlas en nota cuando quieras.",
       image_gallery: "Galeria de imagenes de una carpeta del vault. Click en una imagen abre su nota.",
@@ -2431,6 +3454,7 @@ class AddWindowModal extends Modal {
       calendar: "Calendario mensual con tus journals.",
       shortcuts: "Botones personalizados para abrir notas, links o comandos.",
       quick_actions: "Atajos rapidos para crear notas y journals.",
+      control_center: "Switches, sliders, acciones tactiles y estado de plugins populares.",
       notebooks: "Tus cuadernos como portadas tipo libro.",
       recent: "Notas recientemente abiertas.",
       pinned: "Notas fijas embebidas.",
@@ -2504,6 +3528,10 @@ class NotebookBrowserModal extends Modal {
     contentEl.addClass("cozy-nest-modal", "cozy-nest-notebook-browser");
     const activeThemePack = this.plugin.getActiveThemePack();
     contentEl.setAttr("data-theme-pack", activeThemePack.id);
+    contentEl.setAttr("data-theme-preset", this.plugin.settings.themePreset);
+    contentEl.setAttr("data-language", this.plugin.getLanguage());
+    contentEl.setAttr("data-ui-scale", this.plugin.settings.uiScalePreset);
+    contentEl.setAttr("data-notebook-size", this.plugin.settings.notebookSizePreset);
     this.plugin.applyThemePackTokens(contentEl);
     this.plugin.applyThemeFrameAsset(contentEl, "panelMain", { defaultRadius: 18 });
 
@@ -2519,10 +3547,6 @@ class NotebookBrowserModal extends Modal {
     const actions = header.createDiv({ cls: "cozy-nest-browser-actions" });
     this.createButton(actions, "Abrir hub", async () => {
       await this.plugin.openGroupHub(this.notebook);
-      this.close();
-    });
-    this.createButton(actions, "Nueva nota", async () => {
-      await this.plugin.createNoteWithPrompt(this.notebook);
       this.close();
     }, true);
     const viewActions = actions.createDiv({ cls: "cozy-nest-browser-view-toggle" });
@@ -2564,6 +3588,7 @@ class NotebookBrowserModal extends Modal {
     this.items = await this.plugin.getNotebookBrowserItems(this.notebook);
     this.renderItems();
     this.updateViewButtons();
+    this.plugin.translateElement(contentEl);
     window.setTimeout(() => this.searchInput?.focus(), 30);
   }
 
@@ -2617,14 +3642,22 @@ class NotebookBrowserModal extends Modal {
         cls: "cozy-nest-empty-state",
         text: query
           ? "No encontré notas que coincidan con esa búsqueda."
-          : "Este cuaderno todavía está vacío. Podés crear la primera nota desde arriba.",
+          : "Este cuaderno todavía está vacío. Crea la primera nota desde el Centro de controles o arrástrala desde el lateral.",
       });
+      this.plugin.translateElement(this.contentEl);
       return;
     }
 
-    items.forEach((item, index) => {
-      const paper = this.listEl.createEl("button", { cls: "cozy-nest-paper-note" });
-      paper.style.setProperty("--paper-tilt", `${((index % 4) - 1.5) * 0.65}deg`);
+    items.forEach((item) => {
+      const paper = this.listEl.createEl("button", {
+        cls: "cozy-nest-paper-note",
+        attr: {
+          type: "button",
+          title: item.file.path,
+          "aria-label": `Abrir ${item.file.basename}`,
+        },
+      });
+      paper.style.setProperty("--paper-tilt", "0deg");
       paper.setAttr("data-kind", item.kind || "note");
       paper.style.setProperty("--paper-accent", item.palette?.accent || DEFAULT_NOTE_KIND_COLORS.note);
       paper.style.setProperty("--paper-top", item.palette?.top || rgba(DEFAULT_NOTE_KIND_COLORS.note, 0.2));
@@ -2653,11 +3686,27 @@ class NotebookBrowserModal extends Modal {
       }
 
       const body = paper.createDiv({ cls: "cozy-nest-paper-body" });
+      const meta = body.createDiv({ cls: "cozy-nest-paper-meta" });
+      meta.createSpan({ cls: "cozy-nest-paper-kind", text: item.kindLabel });
+      meta.createSpan({
+        cls: "cozy-nest-paper-date",
+        text: formatCompactDate(new Date(item.file.stat?.mtime || Date.now()), this.plugin.getLocale()),
+      });
       body.createEl("strong", {
         cls: "cozy-nest-paper-title",
         text: item.file.basename,
       });
+      if (item.preview) {
+        body.createEl("p", {
+          cls: "cozy-nest-paper-copy",
+          text: item.preview,
+        });
+      }
+      const footer = body.createDiv({ cls: "cozy-nest-paper-footer" });
+      footer.createSpan({ cls: "cozy-nest-paper-path", text: item.pathLabel });
+      footer.createSpan({ cls: "cozy-nest-paper-open", text: "Abrir" });
     });
+    this.plugin.translateElement(this.contentEl);
   }
 
   onClose() {
@@ -2669,7 +3718,8 @@ class FileSuggestModal extends FuzzySuggestModal {
   constructor(app, onChoose) {
     super(app);
     this.onChoose = onChoose;
-    this.setPlaceholder("Buscar nota del vault...");
+    const plugin = getActiveNestBoardPlugin(app);
+    this.setPlaceholder(plugin?.t("Buscar nota del vault...") || "Buscar nota del vault...");
   }
 
   getItems() {
@@ -2689,7 +3739,8 @@ class ImageSuggestModal extends FuzzySuggestModal {
   constructor(app, onChoose) {
     super(app);
     this.onChoose = onChoose;
-    this.setPlaceholder("Buscar imagen del vault...");
+    const plugin = getActiveNestBoardPlugin(app);
+    this.setPlaceholder(plugin?.t("Buscar imagen del vault...") || "Buscar imagen del vault...");
   }
 
   getItems() {
@@ -2712,7 +3763,8 @@ class FolderSuggestModal extends FuzzySuggestModal {
   constructor(app, onChoose) {
     super(app);
     this.onChoose = onChoose;
-    this.setPlaceholder("Buscar carpeta del vault...");
+    const plugin = getActiveNestBoardPlugin(app);
+    this.setPlaceholder(plugin?.t("Buscar carpeta del vault...") || "Buscar carpeta del vault...");
   }
 
   getItems() {
@@ -2844,8 +3896,15 @@ class NestBoardView extends ItemView {
     this.activeNotebookFolder = "";
     this.pendingExternalDropEntries = [];
     this.pendingExternalDropHint = null;
+    this.externalDropPreviewTransfer = null;
+    this.externalDropPreviewEntries = [];
     this.customizationSectionOpenState = new Map();
     this.edgeScroller = new EdgeAutoScroller();
+    this.browserSessions = new Map();
+    this.canvasImageBindings = new Map();
+    this.timerBindings = new Map();
+    this.timerUiInterval = null;
+    this.scrollRestoreCleanup = null;
   }
 
   getViewType() {
@@ -2869,18 +3928,60 @@ class NestBoardView extends ItemView {
     return this.contentEl instanceof HTMLElement ? this.contentEl : null;
   }
 
+  cleanupScrollRestore() {
+    if (typeof this.scrollRestoreCleanup === "function") {
+      try { this.scrollRestoreCleanup(); } catch (_) {}
+    }
+    this.scrollRestoreCleanup = null;
+  }
+
+  disconnectDashboardObservers() {
+    const root = this.contentEl?.querySelector?.(".cozy-nest-dashboard-root");
+    try { root?._nestBoardTranslationObserver?.disconnect?.(); } catch (_) {}
+    this.contentEl?.querySelectorAll?.(".cozy-nest-notebooks-panel").forEach((panel) => {
+      try { panel?._cozyNestNotebookFitObserver?.disconnect?.(); } catch (_) {}
+      if (panel?._cozyNestNotebookFitFrame != null) {
+        try { window.cancelAnimationFrame(panel._cozyNestNotebookFitFrame); } catch (_) {}
+      }
+      panel._cozyNestNotebookFitObserver = null;
+      panel._cozyNestNotebookFitFrame = null;
+    });
+  }
+
   async onOpen() {
     this.dashboardEditMode = Boolean(this.dashboardEditMode);
     this.render();
   }
 
   async onClose() {
+    this.cleanupScrollRestore();
+    this.disconnectDashboardObservers();
     this.stopPetLoop();
-    this.detachEmbeddedLeaves();
+    this.stopTimerUiLoop();
+    if (this.edgeScroller) {
+      this.edgeScroller.stop();
+    }
+    this.detachEmbeddedLeaves({ preserveBrowserSessions: false });
   }
 
-  detachEmbeddedLeaves() {
+  detachEmbeddedLeaves(options = {}) {
     if (Array.isArray(this.embeddedLeaves)) {
+      const preserveBrowserSessions = options?.preserveBrowserSessions === true;
+      const activeBrowserPanelIds = new Set(
+        (this.plugin?.settings?.panelLayout || [])
+          .filter((panel) => panel?.type === "browser")
+          .map((panel) => String(panel.id || "")),
+      );
+      const preservedLeaves = new Set();
+      if (preserveBrowserSessions && this.browserSessions instanceof Map) {
+        [...this.browserSessions.entries()].forEach(([panelId, session]) => {
+          if (activeBrowserPanelIds.has(panelId) && session?.leaf) {
+            preservedLeaves.add(session.leaf);
+            return;
+          }
+          this.releaseBrowserSession(panelId);
+        });
+      }
       // Cuando leaf.detach() transfiere el foco al panel Obsidian anterior,
       // se dispara un evento file-open para ese archivo. Si no lo suprimimos,
       // handleFileOpen → refreshViews → render → detach → file-open → loop infinito.
@@ -2888,13 +3989,88 @@ class NestBoardView extends ItemView {
       // tarda Obsidian en procesar el detach + disparar el evento.
       this.plugin._suppressFileOpenRefresh = true;
       this.embeddedLeaves.forEach((leaf) => {
+        if (preservedLeaves.has(leaf)) {
+          return;
+        }
+        this.releaseCanvasImageScaling(leaf);
         try { leaf.detach && leaf.detach(); } catch (e) { /* noop */ }
       });
       window.setTimeout(() => {
         this.plugin._suppressFileOpenRefresh = false;
       }, 300);
+      this.embeddedLeaves = [...preservedLeaves];
+      if (!preserveBrowserSessions && this.browserSessions instanceof Map) {
+        this.browserSessions.clear();
+      }
+      return;
     }
     this.embeddedLeaves = [];
+  }
+
+  releaseCanvasImageScaling(leaf) {
+    const binding = this.canvasImageBindings instanceof Map
+      ? this.canvasImageBindings.get(leaf)
+      : null;
+    if (!binding) {
+      return;
+    }
+    try { binding.observer?.disconnect?.(); } catch (_) {}
+    if (binding.frame != null) {
+      try { window.cancelAnimationFrame(binding.frame); } catch (_) {}
+    }
+    (binding.timers || []).forEach((timer) => {
+      try { window.clearTimeout(timer); } catch (_) {}
+    });
+    this.canvasImageBindings.delete(leaf);
+  }
+
+  bindCanvasImageScaling(host, leaf) {
+    if (!(host instanceof HTMLElement) || !leaf) {
+      return;
+    }
+    if (!(this.canvasImageBindings instanceof Map)) {
+      this.canvasImageBindings = new Map();
+    }
+    this.releaseCanvasImageScaling(leaf);
+
+    const binding = { observer: null, frame: null, timers: [] };
+    const apply = () => {
+      binding.frame = null;
+      if (!host.isConnected) {
+        this.releaseCanvasImageScaling(leaf);
+        return;
+      }
+      const canvas = leaf?.view?.canvas;
+      const nodeValues = canvas?.nodes?.values?.();
+      if (!nodeValues) {
+        return;
+      }
+      Array.from(nodeValues).forEach((node) => {
+        if (!this.plugin.prepareCanvasImageNode(node)) return;
+        const image = node.contentEl?.querySelector?.("img") || node.nodeEl?.querySelector?.("img") || null;
+        if (image && !image.dataset.cozyNestAspectRatioBound) {
+          image.dataset.cozyNestAspectRatioBound = "true";
+          image.addEventListener("load", () => this.plugin.prepareCanvasImageNode(node), { once: true });
+        }
+      });
+    };
+    const schedule = () => {
+      if (binding.frame != null) {
+        return;
+      }
+      binding.frame = window.requestAnimationFrame(apply);
+    };
+
+    binding.observer = new MutationObserver((records) => {
+      const addedCanvasContent = records.some((record) => Array.from(record.addedNodes || []).some((node) => (
+        node instanceof Element
+        && (node.matches?.(".canvas-node, .canvas-node-content, img") || node.querySelector?.(".canvas-node, .canvas-node-content, img"))
+      )));
+      if (addedCanvasContent) schedule();
+    });
+    binding.observer.observe(host, { childList: true, subtree: true });
+    binding.timers = [0, 160].map((delay) => window.setTimeout(schedule, delay));
+    this.canvasImageBindings.set(leaf, binding);
   }
 
   getPanelScrollTargets(slot) {
@@ -3052,6 +4228,21 @@ class NestBoardView extends ItemView {
         },
       });
     }
+    if (file instanceof TFile && file.extension !== "md") {
+      try {
+        const registeredType = this.plugin.app?.viewRegistry?.getViewTypeByExtension?.(file.extension);
+        if (typeof registeredType === "string" && registeredType.trim()) {
+          candidates.push({ type: registeredType, state: { file: file.path } });
+        }
+      } catch (_) {}
+    }
+    if (file instanceof TFile && file.extension === "base") {
+      ["bases", "base"].forEach((type) => {
+        if (!candidates.some((candidate) => candidate.type === type)) {
+          candidates.push({ type, state: { file: file.path } });
+        }
+      });
+    }
     return candidates;
   }
 
@@ -3088,6 +4279,15 @@ class NestBoardView extends ItemView {
       }
     }
 
+    if (!loaded && typeof leaf.openFile === "function") {
+      try {
+        await leaf.openFile(file, { active: false });
+        loaded = true;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+
     if (!loaded) {
       try { leaf.detach(); } catch (_) {}
       const index = this.embeddedLeaves.indexOf(leaf);
@@ -3113,6 +4313,259 @@ class NestBoardView extends ItemView {
       }, delay);
     });
     return true;
+  }
+
+  releaseEmbeddedLeaf(leaf, options = {}) {
+    if (!leaf) {
+      return;
+    }
+    this.releaseCanvasImageScaling(leaf);
+    if (options?.preserveBrowserSession !== true && this.browserSessions instanceof Map) {
+      [...this.browserSessions.entries()].forEach(([panelId, session]) => {
+        if (session?.leaf === leaf) {
+          if (session.saveTimer) window.clearTimeout(session.saveTimer);
+          this.browserSessions.delete(panelId);
+        }
+      });
+    }
+    try { leaf.detach?.(); } catch (_) {}
+    const index = Array.isArray(this.embeddedLeaves) ? this.embeddedLeaves.indexOf(leaf) : -1;
+    if (index >= 0) {
+      this.embeddedLeaves.splice(index, 1);
+    }
+  }
+
+  releaseBrowserSession(panelId) {
+    const id = String(panelId || "");
+    const session = this.browserSessions instanceof Map ? this.browserSessions.get(id) : null;
+    if (!session) {
+      return;
+    }
+    if (session.saveTimer) window.clearTimeout(session.saveTimer);
+    this.browserSessions.delete(id);
+    this.releaseEmbeddedLeaf(session.leaf, { preserveBrowserSession: true });
+  }
+
+  getWebViewerCurrentUrl(leaf, fallback = "") {
+    const webview = this.getNativeWebViewElement(leaf);
+    try {
+      const current = typeof webview?.getURL === "function" ? webview.getURL() : "";
+      return normalizeBrowserUrl(current) || normalizeBrowserUrl(fallback);
+    } catch (_) {
+      return normalizeBrowserUrl(fallback);
+    }
+  }
+
+  bindBrowserSession(panelId, leaf, onUrlChanged = null) {
+    const id = String(panelId || "");
+    if (!id || !leaf || !(this.browserSessions instanceof Map)) {
+      return null;
+    }
+    let session = this.browserSessions.get(id);
+    if (!session || session.leaf !== leaf) {
+      session = { leaf, currentUrl: "", onUrlChanged: null, saveTimer: null, listenersAttached: false };
+      this.browserSessions.set(id, session);
+    }
+    session.onUrlChanged = typeof onUrlChanged === "function" ? onUrlChanged : null;
+    const webview = this.getNativeWebViewElement(leaf);
+    if (webview && !session.listenersAttached) {
+      const handleNavigation = (event) => {
+        const nextUrl = normalizeBrowserUrl(event?.url || this.getWebViewerCurrentUrl(leaf, session.currentUrl));
+        if (!nextUrl) return;
+        session.currentUrl = nextUrl;
+        try { session.onUrlChanged?.(nextUrl); } catch (_) {}
+        if (session.saveTimer) window.clearTimeout(session.saveTimer);
+        session.saveTimer = window.setTimeout(() => {
+          session.saveTimer = null;
+          void this.plugin.savePanelWebUrl(id, nextUrl);
+        }, 350);
+      };
+      try { webview.addEventListener?.("did-navigate", handleNavigation); } catch (_) {}
+      try { webview.addEventListener?.("did-navigate-in-page", handleNavigation); } catch (_) {}
+      session.listenersAttached = true;
+    }
+    session.currentUrl = this.getWebViewerCurrentUrl(leaf, session.currentUrl);
+    return session;
+  }
+
+  async mountNativeWebViewer(host, url, options = {}) {
+    if (!(host instanceof HTMLElement) || typeof WorkspaceLeaf !== "function") {
+      return null;
+    }
+    if (!Array.isArray(this.embeddedLeaves)) {
+      this.embeddedLeaves = [];
+    }
+
+    const panelId = String(options?.panelId || "");
+    const reuseSession = options?.reuseSession !== false;
+    const existingSession = panelId && this.browserSessions instanceof Map
+      ? this.browserSessions.get(panelId)
+      : null;
+    if (reuseSession && existingSession?.leaf) {
+      host.appendChild(existingSession.leaf.containerEl);
+      if (!this.embeddedLeaves.includes(existingSession.leaf)) {
+        this.embeddedLeaves.push(existingSession.leaf);
+      }
+      this.enableWebViewerImageDragging(existingSession.leaf);
+      return existingSession.leaf;
+    }
+    if (panelId && existingSession) {
+      this.releaseBrowserSession(panelId);
+    }
+
+    const leaf = new WorkspaceLeaf(this.plugin.app);
+    leaf.containerEl.addClass("cozy-nest-embedded-leaf", "cozy-nest-webviewer-leaf");
+    host.appendChild(leaf.containerEl);
+    this.embeddedLeaves.push(leaf);
+
+    try {
+      await leaf.setViewState({
+        type: "webviewer",
+        active: false,
+        state: {
+          url,
+          navigate: true,
+        },
+      });
+      if (leaf.view?.getViewType?.() !== "webviewer") {
+        throw new Error("Web viewer is unavailable");
+      }
+      this.enableWebViewerImageDragging(leaf);
+      if (panelId) {
+        const session = this.bindBrowserSession(panelId, leaf);
+        if (session) session.currentUrl = normalizeBrowserUrl(url);
+      }
+    } catch (error) {
+      this.releaseEmbeddedLeaf(leaf);
+      console.warn("[cozy-nest] No se pudo montar Web viewer.", error);
+      return null;
+    }
+
+    [80, 260, 700].forEach((delay) => {
+      window.setTimeout(() => {
+        try { this.plugin.app.workspace.trigger("resize"); } catch (_) {}
+        try { leaf.view?.onResize?.(); } catch (_) {}
+      }, delay);
+    });
+    return leaf;
+  }
+
+  enableWebViewerImageDragging(leaf) {
+    const webview = this.getNativeWebViewElement(leaf);
+    if (!webview || typeof webview.executeJavaScript !== "function") {
+      return;
+    }
+    const installBridge = () => {
+      try {
+        const execution = webview.executeJavaScript(`(() => {
+        if (window.__nestBoardImageDragBridge) return true;
+        if (/^(accounts\\.google\\.|login\\.microsoftonline\\.|appleid\\.apple\\.)/iu.test(location.hostname)) return false;
+        window.__nestBoardImageDragBridge = true;
+        const imageUrl = (image) => String(
+          image?.currentSrc
+          || image?.src
+          || image?.getAttribute?.('data-src')
+          || image?.getAttribute?.('data-original')
+          || ''
+        ).trim();
+        const prepare = (root = document) => {
+          root.querySelectorAll?.('img').forEach((image) => {
+            const src = imageUrl(image);
+            if (/^https?:\\/\\//iu.test(src)) image.setAttribute('draggable', 'true');
+          });
+        };
+        prepare();
+        new MutationObserver((records) => {
+          records.forEach((record) => record.addedNodes.forEach((node) => {
+            if (node?.nodeType === 1) prepare(node);
+          }));
+        }).observe(document.documentElement, { childList: true, subtree: true });
+        document.addEventListener('dragstart', (event) => {
+          const path = typeof event.composedPath === 'function' ? event.composedPath() : [event.target];
+          let image = path.find((node) => node?.tagName === 'IMG') || null;
+          if (!image && event.target?.querySelector) image = event.target.querySelector('img');
+          const src = imageUrl(image);
+          if (!/^https?:\\/\\//iu.test(src) || !event.dataTransfer) return;
+          event.dataTransfer.effectAllowed = 'copy';
+          event.dataTransfer.setData('text/uri-list', src);
+          event.dataTransfer.setData('text/plain', src);
+          event.dataTransfer.setData('text/html', '<img src="' + src.replace(/"/gu, '&quot;') + '">');
+          event.stopImmediatePropagation();
+        }, true);
+        return true;
+        })()`, true);
+        Promise.resolve(execution).catch((error) => {
+          console.warn("[cozy-nest] No se pudo preparar el arrastre de imagenes web.", error);
+        });
+      } catch (error) {
+        console.warn("[cozy-nest] El visor web todavia no esta listo para preparar el arrastre.", error);
+      }
+    };
+    try { webview.addEventListener?.("dom-ready", installBridge); } catch (_) {}
+    window.setTimeout(installBridge, 180);
+  }
+
+  getNativeWebViewElement(leaf) {
+    return leaf?.view?.webview
+      || leaf?.view?.webviewEl
+      || leaf?.containerEl?.querySelector?.("webview")
+      || null;
+  }
+
+  async collectVisibleWebViewerImages(leaf) {
+    const webview = this.getNativeWebViewElement(leaf);
+    if (!webview || typeof webview.executeJavaScript !== "function") {
+      return [];
+    }
+    const images = await webview.executeJavaScript(`(() => {
+      const seen = new Set();
+      return Array.from(document.images)
+        .map((image) => {
+          const src = String(image.currentSrc || image.src || image.getAttribute('data-src') || '').trim();
+          const rect = image.getBoundingClientRect();
+          return {
+            src,
+            alt: String(image.alt || '').trim().slice(0, 160),
+            width: Math.max(Number(image.naturalWidth || 0), Math.round(rect.width || 0)),
+            height: Math.max(Number(image.naturalHeight || 0), Math.round(rect.height || 0)),
+            visible: rect.bottom >= 0 && rect.right >= 0 && rect.top <= innerHeight && rect.left <= innerWidth,
+          };
+        })
+        .filter((item) => {
+          if (!item.visible || !/^https?:\\/\\//iu.test(item.src) || item.width < 120 || item.height < 120 || seen.has(item.src)) return false;
+          seen.add(item.src);
+          return true;
+        })
+        .sort((left, right) => (right.width * right.height) - (left.width * left.height))
+        .slice(0, 48);
+    })()`, true);
+    return Array.isArray(images) ? images : [];
+  }
+
+  async openNativeWebViewerTab(url) {
+    const normalizedUrl = normalizeBrowserUrl(url);
+    if (!normalizedUrl) {
+      return false;
+    }
+    const leaf = this.plugin.app.workspace.getLeaf("tab");
+    try {
+      await leaf.setViewState({
+        type: "webviewer",
+        active: true,
+        state: {
+          url: normalizedUrl,
+          navigate: true,
+        },
+      });
+      this.enableWebViewerImageDragging(leaf);
+      this.plugin.app.workspace.revealLeaf?.(leaf);
+      return true;
+    } catch (error) {
+      try { leaf.detach?.(); } catch (_) {}
+      console.warn("[cozy-nest] No se pudo abrir Web viewer.", error);
+      new Notice("No pude abrir el visor web de Obsidian. Activa Web viewer en Ajustes > Plugins principales.");
+      return false;
+    }
   }
 
   scheduleCollectionAutoFit(panelItem, panel) {
@@ -3187,8 +4640,11 @@ class NestBoardView extends ItemView {
     // Tambien preservar scroll de la ventana por si el viewport se corre.
     const prevWindowScrollY = typeof window !== "undefined" ? window.scrollY || 0 : 0;
 
+    this.cleanupScrollRestore();
+    this.disconnectDashboardObservers();
     this.stopPetLoop();
-    this.detachEmbeddedLeaves();
+    if (this.timerBindings instanceof Map) this.timerBindings.clear();
+    this.detachEmbeddedLeaves({ preserveBrowserSessions: true });
     contentEl.empty();
     contentEl.addClass("cozy-nest-dashboard-host");
 
@@ -3204,7 +4660,6 @@ class NestBoardView extends ItemView {
     root.setAttr("data-notebook-size", settings.notebookSizePreset);
     root.setAttr("data-sticky-size", settings.stickyNoteSizePreset);
     root.setAttr("data-embedded-bg", settings.embeddedNoteBackground);
-    root.setAttr("data-lights", settings.showAmbientLights ? "on" : "off");
     root.style.setProperty("--cozy-left-width", `${settings.leftPanelWidth}px`);
     root.style.setProperty("--cozy-right-width", `${settings.rightPanelWidth}px`);
     const globalPanelColor = normalizeOptionalColorHex(settings.globalPanelColor);
@@ -3251,9 +4706,10 @@ class NestBoardView extends ItemView {
     // El listener vive 800ms (cubre incluso CodeMirror lento) y se cancela al primer
     // scroll intencional del usuario (wheel / touchstart).
     this._cozyScrollTarget = { top: prevScrollTop, left: prevScrollLeft };
-    let _scrollLocked = true;
+    let restoreActive = true;
+    const restoreTimers = new Set();
     const snapScrollBack = () => {
-      if (!_scrollLocked) return;
+      if (!restoreActive) return;
       try {
         if (host) {
           host.scrollTop = prevScrollTop;
@@ -3264,26 +4720,43 @@ class NestBoardView extends ItemView {
         }
       } catch (_) { /* noop */ }
     };
-    const cancelScrollLock = () => {
-      _scrollLocked = false;
-      try { if (host) host.removeEventListener("scroll", snapScrollBack); } catch (_) {}
+    const cancelScrollRestore = () => {
+      if (!restoreActive) return;
+      restoreActive = false;
+      restoreTimers.forEach((timer) => {
+        try { window.clearTimeout(timer); } catch (_) {}
+      });
+      restoreTimers.clear();
+      ["wheel", "touchstart", "pointerdown", "keydown"].forEach((eventName) => {
+        try { host?.removeEventListener(eventName, cancelScrollRestore); } catch (_) {}
+      });
+      if (this.scrollRestoreCleanup === cancelScrollRestore) {
+        this.scrollRestoreCleanup = null;
+      }
     };
     if (host && host.addEventListener) {
       // "scroll" se dispara sincrono antes del repaint — clave para evitar parpadeo
-      host.addEventListener("scroll",     snapScrollBack, { passive: true });
+      host.addEventListener("wheel", cancelScrollRestore, { once: true, passive: true });
       // El usuario hace scroll intencional: soltamos el lock inmediatamente
-      host.addEventListener("wheel",      cancelScrollLock, { once: true, passive: true });
-      host.addEventListener("touchstart", cancelScrollLock, { once: true, passive: true });
+      host.addEventListener("touchstart", cancelScrollRestore, { once: true, passive: true });
+      host.addEventListener("pointerdown", cancelScrollRestore, { once: true, passive: true });
+      host.addEventListener("keydown", cancelScrollRestore, { once: true, passive: true });
     }
     // RAF como primer disparo: cubre el layout inicial antes de que llegue algun scroll event
     if (typeof window !== "undefined" && window.requestAnimationFrame) {
       window.requestAnimationFrame(snapScrollBack);
     }
-    [40, 140, 320, 700, 1200, 1800].forEach((delay) => {
-      window.setTimeout(snapScrollBack, delay);
+    [40, 120, 240].forEach((delay) => {
+      const timer = window.setTimeout(() => {
+        restoreTimers.delete(timer);
+        snapScrollBack();
+      }, delay);
+      restoreTimers.add(timer);
     });
     // Apagar el lock automaticamente despues de 800ms para no interferir con scroll posterior
-    window.setTimeout(cancelScrollLock, 1900);
+    const cleanupTimer = window.setTimeout(cancelScrollRestore, 280);
+    restoreTimers.add(cleanupTimer);
+    this.scrollRestoreCleanup = cancelScrollRestore;
 
     const frame = root.createDiv({ cls: "cozy-nest-frame" });
     this.plugin.applyThemeBackdrop(frame);
@@ -3429,6 +4902,155 @@ class NestBoardView extends ItemView {
     this.schedulePanelScrollRestore(prevPanelScrollPositions);
   }
 
+  getDashboardRenderContext() {
+    const today = new Date();
+    const notebooks = this.plugin.getNotebookGroups();
+    const todayJournalPath = this.plugin.getJournalPathForDate(today);
+    const todayJournalExists = Boolean(this.plugin.app.vault.getAbstractFileByPath(todayJournalPath));
+    return {
+      today,
+      notebooks,
+      todayJournalExists,
+      petSummary: this.plugin.getPetSummary(todayJournalExists),
+    };
+  }
+
+  syncPanelSlotLayout(slot, panelItem) {
+    if (!(slot instanceof HTMLElement) || !panelItem) return;
+    slot.style.setProperty("--cozy-panel-grid-column-start", String((panelItem.gridX || 0) + 1));
+    slot.style.setProperty("--cozy-panel-grid-column-span", String(panelItem.gridW || 3));
+    slot.style.setProperty("--cozy-panel-grid-row-start", String((panelItem.gridY || 0) + 1));
+    slot.style.setProperty("--cozy-panel-grid-row-span", String(panelItem.gridH || panelHeightToGridRows(panelItem.height)));
+  }
+
+  syncRenderedPanelLayout() {
+    const panelById = new Map((this.plugin.settings.panelLayout || []).map((panel) => [panel.id, panel]));
+    this.contentEl?.querySelectorAll?.(".cozy-nest-panel-slot[data-panel-id]").forEach((slot) => {
+      const panelItem = panelById.get(slot.getAttribute("data-panel-id") || "");
+      if (panelItem) this.syncPanelSlotLayout(slot, panelItem);
+    });
+    this.ensureBoardGridCapacity();
+  }
+
+  releaseEmbeddedLeavesWithin(element, options = {}) {
+    if (!(element instanceof HTMLElement) || !Array.isArray(this.embeddedLeaves)) return;
+    [...this.embeddedLeaves].forEach((leaf) => {
+      if (!leaf?.containerEl || !element.contains(leaf.containerEl)) return;
+      const isBrowserSession = [...(this.browserSessions?.values?.() || [])].some((session) => session?.leaf === leaf);
+      if (isBrowserSession && options?.preserveBrowserSessions === true) return;
+      this.releaseEmbeddedLeaf(leaf);
+    });
+  }
+
+  refreshPanelInstance(panelId, options = {}) {
+    const id = String(panelId || "");
+    const panelItem = this.plugin.settings.panelLayout.find((panel) => panel.id === id);
+    if (!panelItem || !(this.boardEl instanceof HTMLElement)) return false;
+    const host = this.getScrollHost();
+    const scrollTop = host?.scrollTop || 0;
+    const scrollLeft = host?.scrollLeft || 0;
+    const context = this.getDashboardRenderContext();
+    const index = this.plugin.settings.panelLayout.findIndex((panel) => panel.id === id);
+    let slot = this.boardEl.querySelector(`.cozy-nest-panel-slot[data-panel-id="${CSS.escape(id)}"]`);
+
+    if (!(slot instanceof HTMLElement)) {
+      if (options?.addIfMissing !== true) return false;
+      this.renderPanelInstance(this.boardEl, panelItem, context, Math.max(0, index));
+      slot = this.boardEl.querySelector(`.cozy-nest-panel-slot[data-panel-id="${CSS.escape(id)}"]`);
+      this.ensureBoardGridCapacity();
+      if (slot instanceof HTMLElement) this.plugin.translateElement(slot);
+    } else {
+      this.syncPanelSlotLayout(slot, panelItem);
+      if (options?.contentChanged !== false) {
+        const body = slot.querySelector(":scope > .cozy-nest-panel-slot-body");
+        if (body instanceof HTMLElement) {
+          const panelScrollPositions = this.capturePanelScrollPositions();
+          this.releaseEmbeddedLeavesWithin(body, { preserveBrowserSessions: panelItem.type === "browser" });
+          body.empty();
+          const rendered = this.renderPanelByType(body, panelItem, context, Math.max(0, index));
+          const panel = rendered instanceof HTMLElement ? rendered : body.firstElementChild;
+          if (panel instanceof HTMLElement) {
+            panel.addClass("cozy-nest-panel-instance");
+            const frameKind = Number(panelItem.gridW || 0) >= 5 ? "panelMain" : "panelSide";
+            this.plugin.applyThemeFrameAsset(panel, frameKind, { defaultRadius: 24 });
+            this.applyPanelTitlePresentation(panel, panelItem);
+          }
+          this.plugin.translateElement(body);
+          this.schedulePanelScrollRestore(panelScrollPositions);
+        }
+      }
+      this.ensureBoardGridCapacity();
+    }
+
+    const restoreHostScroll = () => {
+      if (!host) return;
+      host.scrollTop = scrollTop;
+      host.scrollLeft = scrollLeft;
+    };
+    restoreHostScroll();
+    if (typeof window !== "undefined") {
+      window.requestAnimationFrame?.(restoreHostScroll);
+      [40, 140, 320].forEach((delay) => window.setTimeout(restoreHostScroll, delay));
+    }
+    return slot instanceof HTMLElement;
+  }
+
+  refreshVaultDataPanels(file = null) {
+    const dynamicTypes = new Set([
+      "calendar",
+      "notebooks",
+      "vault_map",
+      "recent",
+      "pinned",
+      "tasks",
+      "pet",
+    ]);
+    const filePath = String(file?.path || "");
+    (this.plugin.settings.panelLayout || []).forEach((panel) => {
+      if (!dynamicTypes.has(panel.type)) return;
+      if (panel.type === "pinned" && filePath && Array.isArray(this.plugin.settings.pinnedNotes)) {
+        if (!this.plugin.settings.pinnedNotes.includes(filePath)) return;
+      }
+      this.refreshPanelInstance(panel.id, { contentChanged: true });
+    });
+  }
+
+  removePanelInstance(panelId) {
+    const id = String(panelId || "");
+    if (!id) return false;
+    const host = this.getScrollHost();
+    const scrollTop = host?.scrollTop || 0;
+    const scrollLeft = host?.scrollLeft || 0;
+    const slot = this.boardEl instanceof HTMLElement
+      ? this.boardEl.querySelector(`.cozy-nest-panel-slot[data-panel-id="${CSS.escape(id)}"]`)
+      : null;
+
+    if (slot instanceof HTMLElement) {
+      this.releaseEmbeddedLeavesWithin(slot);
+      slot.remove();
+    }
+    // Cubre tambien una sesion de navegador que se hubiera desacoplado
+    // temporalmente del slot durante una actualizacion localizada.
+    this.releaseBrowserSession(id);
+    if (this.pendingPanelMove?.id === id) {
+      this.pendingPanelMove = null;
+      this.clearPanelGridPreview();
+    }
+    this.ensureBoardGridCapacity();
+
+    const restoreHostScroll = () => {
+      if (!host) return;
+      host.scrollTop = scrollTop;
+      host.scrollLeft = scrollLeft;
+    };
+    restoreHostScroll();
+    if (typeof window !== "undefined") {
+      window.requestAnimationFrame?.(restoreHostScroll);
+      [40, 140, 320].forEach((delay) => window.setTimeout(restoreHostScroll, delay));
+    }
+    return slot instanceof HTMLElement;
+  }
+
   attachBoardSplitter(board, splitter, leftColumnId, rightColumnId) {
     splitter.addEventListener("pointerdown", (event) => {
       if (window.matchMedia("(max-width: 840px)").matches) {
@@ -3493,6 +5115,7 @@ class NestBoardView extends ItemView {
     this.boardEl = board;
     board.style.setProperty("--cozy-board-grid-columns", String(PANEL_GRID_COLUMNS));
     board.style.setProperty("--cozy-board-row-height", `${PANEL_GRID_ROW_HEIGHT}px`);
+    this.ensureBoardGridCapacity();
     this.panelGridPreviewEl = board.createDiv({ cls: "cozy-nest-panel-grid-preview" });
     this.plugin.settings.panelLayout.forEach((panelItem, index) => {
       this.renderPanelInstance(board, panelItem, context, index);
@@ -3570,36 +5193,61 @@ class NestBoardView extends ItemView {
         return;
       }
       const metrics = this.getBoardGridMetrics(board);
+      const activePanelItem = this.plugin.settings.panelLayout.find((item) => item.id === panelItem.id) || panelItem;
+      if (!metrics) {
+        return;
+      }
       const startX = event.clientX;
       const startY = event.clientY;
-      const startGridW = panelItem.gridW || 3;
-      const startGridH = panelItem.gridH || panelHeightToGridRows(panelItem.height);
+      const startGridW = activePanelItem.gridW || 3;
+      const startGridH = activePanelItem.gridH || panelHeightToGridRows(activePanelItem.height);
+      const scrollHost = this.getScrollHost();
+      const startScrollTop = scrollHost?.scrollTop || 0;
       slot.addClass("is-resizing");
 
-      const handleMove = (moveEvent) => {
+      const updateResize = (pointerLike) => {
+        const clientX = Number(pointerLike?.clientX) || startX;
+        const clientY = Number(pointerLike?.clientY) || startY;
+        const scrollDeltaY = (scrollHost?.scrollTop || 0) - startScrollTop;
         const nextGridW = clamp(
-          Math.round(startGridW + ((moveEvent.clientX - startX) / Math.max(metrics.colWidth + metrics.gap, 1))),
+          Math.round(startGridW + ((clientX - startX) / Math.max(metrics.colWidth + metrics.gap, 1))),
           PANEL_GRID_MIN_W,
-          PANEL_GRID_COLUMNS - (panelItem.gridX || 0),
+          PANEL_GRID_COLUMNS - (activePanelItem.gridX || 0),
         );
         const nextGridH = clamp(
-          Math.round(startGridH + ((moveEvent.clientY - startY) / Math.max(metrics.rowHeight + metrics.gap, 1))),
+          Math.round(startGridH + ((clientY - startY + scrollDeltaY) / Math.max(metrics.rowHeight + metrics.gap, 1))),
           PANEL_GRID_MIN_H,
-          80,
+          PANEL_GRID_MAX_H,
         );
         slot.style.setProperty("--cozy-panel-grid-column-span", String(nextGridW));
         slot.style.setProperty("--cozy-panel-grid-row-span", String(nextGridH));
-        this.showPanelGridPreview(panelItem.gridX || 0, panelItem.gridY || 0, nextGridW, nextGridH);
-        this.pendingPanelResize = { id: panelItem.id, gridW: nextGridW, gridH: nextGridH };
+        this.showPanelGridPreview(activePanelItem.gridX || 0, activePanelItem.gridY || 0, nextGridW, nextGridH);
+        this.pendingPanelResize = { id: activePanelItem.id, gridW: nextGridW, gridH: nextGridH };
+      };
+
+      if (scrollHost && this.edgeScroller) {
+        this.edgeScroller.start(scrollHost, ({ clientX, clientY }) => {
+          updateResize({ clientX, clientY });
+        });
+      }
+
+      const handleMove = (moveEvent) => {
+        if (this.edgeScroller) {
+          this.edgeScroller.update(moveEvent.clientX, moveEvent.clientY);
+        }
+        updateResize(moveEvent);
       };
 
       const handleUp = async () => {
         window.removeEventListener("pointermove", handleMove);
         window.removeEventListener("pointerup", handleUp);
+        if (this.edgeScroller) {
+          this.edgeScroller.stop();
+        }
         slot.removeClass("is-resizing");
         this.clearPanelGridPreview();
-        if (this.pendingPanelResize?.id === panelItem.id) {
-          await this.plugin.updatePanel(panelItem.id, {
+        if (this.pendingPanelResize?.id === activePanelItem.id) {
+          await this.plugin.updatePanel(activePanelItem.id, {
             gridW: this.pendingPanelResize.gridW,
             gridH: this.pendingPanelResize.gridH,
           });
@@ -3607,6 +5255,7 @@ class NestBoardView extends ItemView {
         }
       };
 
+      updateResize(event);
       window.addEventListener("pointermove", handleMove);
       window.addEventListener("pointerup", handleUp, { once: true });
     });
@@ -3631,6 +5280,18 @@ class NestBoardView extends ItemView {
       colWidth,
       rowHeight: PANEL_GRID_ROW_HEIGHT,
     };
+  }
+
+  ensureBoardGridCapacity(requiredEndRow = 0) {
+    const board = this.boardEl;
+    if (!(board instanceof HTMLElement)) {
+      return;
+    }
+    const layoutEndRow = getPanelLayoutEndRow(this.plugin.settings.panelLayout);
+    const contentEndRow = Math.max(layoutEndRow, normalizePanelGridY(requiredEndRow, 0));
+    const totalRows = Math.max(PANEL_GRID_BOTTOM_RESERVE_ROWS, contentEndRow + PANEL_GRID_BOTTOM_RESERVE_ROWS);
+    const stride = PANEL_GRID_ROW_HEIGHT + PANEL_GRID_GAP;
+    board.style.minHeight = `${Math.max(240, totalRows * stride - PANEL_GRID_GAP)}px`;
   }
 
   getPanelGridPointerTarget(event, panelItem, metrics, slotRect = null) {
@@ -3671,8 +5332,8 @@ class NestBoardView extends ItemView {
    * Traduce la posicion del cursor durante un drop externo (archivo desde el
    * sidebar) a una coordenada de grid (gridX, gridY). Se usa para que la ventana
    * nueva caiga "donde el usuario apunto" en vez de en el slot por defecto.
-   * Siempre devuelve un hint proyectando las coordenadas al board (clampeando
-   * si caen fuera). Devuelve null solo si el board no existe todavia.
+   * Siempre devuelve un hint proyectando X al board y dejando que Y avance por
+   * el espacio inferior expansible. Devuelve null solo si el board no existe.
    */
   computeGridDropHint(event, sizeHint = {}) {
     const board = this.boardEl;
@@ -3697,7 +5358,7 @@ class NestBoardView extends ItemView {
     // aledanas (borde derecho, abajo del ultimo panel, etc.) sigan produciendo
     // un hint util en vez de caer al default (0, 0) → abajo de todo.
     const cx = clamp(clientX, rect.left, Math.max(rect.left, rect.right));
-    const cy = clamp(clientY, rect.top, Math.max(rect.top, rect.bottom));
+    const cy = Math.max(rect.top, clientY);
     const rawLeft = cx - rect.left - panelWidthPx / 2;
     const rawTop = cy - rect.top - panelHeightPx / 2;
     const nextX = normalizePanelGridX(Math.round(rawLeft / columnStride), width, 0);
@@ -3733,6 +5394,67 @@ class NestBoardView extends ItemView {
       minGridH: PANEL_GRID_MIN_H,
     };
 
+    const integrationEntry = safeEntries.find((entry) => (
+      entry && entry.kind === "integration" && ["tasknotes", "notion_bases"].includes(entry.integrationType)
+    ));
+    if (integrationEntry) {
+      return {
+        kind: "integration",
+        panelType: integrationEntry.integrationType,
+        filePath: "",
+        sizeHint: {
+          gridW: 6,
+          gridH: panelHeightToGridRows(560),
+          minGridW: 4,
+          minGridH: 12,
+        },
+      };
+    }
+
+    const remoteImage = safeEntries.find((entry) => entry?.kind === "remote-image");
+    if (remoteImage) {
+      return { kind: "image", entry: remoteImage, sizeHint: defaultSizeHint };
+    }
+
+    const notionDatabase = safeEntries.find((entry) => this.isNotionBasesDatabaseFile(entry));
+    if (notionDatabase) {
+      return {
+        kind: "integration",
+        panelType: "notion_bases",
+        filePath: notionDatabase.path,
+        entry: notionDatabase,
+        sizeHint: { gridW: 6, gridH: panelHeightToGridRows(560), minGridW: 4, minGridH: 12 },
+      };
+    }
+
+    const taskNotesBase = safeEntries.find((entry) => this.isTaskNotesBaseFile(entry));
+    if (taskNotesBase) {
+      return {
+        kind: "integration",
+        panelType: "tasknotes",
+        filePath: taskNotesBase.path,
+        entry: taskNotesBase,
+        sizeHint: { gridW: 6, gridH: panelHeightToGridRows(560), minGridW: 4, minGridH: 12 },
+      };
+    }
+
+    const canvasFile = safeEntries.find((entry) => (
+      entry instanceof TFile && String(entry.extension || "").toLowerCase() === "canvas"
+    ));
+    if (canvasFile) {
+      return {
+        kind: "canvas",
+        panelType: "canvas_board",
+        entry: canvasFile,
+        sizeHint: {
+          gridW: 6,
+          gridH: panelHeightToGridRows(520),
+          minGridW: 4,
+          minGridH: 10,
+        },
+      };
+    }
+
     const markdownFile = safeEntries.find((entry) =>
       entry instanceof TFile && (entry.extension === "md" || /\.md$/i.test(entry.path || ""))
     );
@@ -3759,51 +5481,16 @@ class NestBoardView extends ItemView {
   resolveAdaptiveGridDropHint(pointerLike, sizeHint = {}) {
     const desiredW = normalizePanelGridWidth(sizeHint.gridW, 4);
     const desiredH = normalizePanelGridHeight(sizeHint.gridH, panelHeightToGridRows("medium"));
-    const minW = clamp(
-      Math.round(Number(sizeHint.minGridW) || PANEL_GRID_MIN_W),
-      PANEL_GRID_MIN_W,
-      desiredW,
-    );
-    const minH = clamp(
-      Math.round(Number(sizeHint.minGridH) || PANEL_GRID_MIN_H),
-      PANEL_GRID_MIN_H,
-      desiredH,
-    );
-
-    const candidates = [];
-    for (let width = desiredW; width >= minW; width -= 1) {
-      for (let height = desiredH; height >= minH; height -= 1) {
-        candidates.push({
-          gridW: width,
-          gridH: height,
-          shrinkScore: (desiredW - width) + (desiredH - height),
-          area: width * height,
-        });
-      }
-    }
-    candidates.sort((left, right) => (
-      left.shrinkScore - right.shrinkScore
-      || right.area - left.area
-      || right.gridW - left.gridW
-      || right.gridH - left.gridH
-    ));
-
-    let fallbackHint = null;
-    for (const candidate of candidates) {
-      const hint = this.computeGridDropHint(pointerLike, candidate);
-      if (!hint) {
-        continue;
-      }
-      fallbackHint = fallbackHint || hint;
-      if (isPanelPlacementAvailable(this.plugin.settings.panelLayout, "", hint)) {
-        return { hint, isValid: true, fitted: candidate.gridW !== desiredW || candidate.gridH !== desiredH };
-      }
-    }
-
-    if (fallbackHint) {
-      return { hint: fallbackHint, isValid: false, fitted: false };
-    }
-    return null;
+    const desiredHint = this.computeGridDropHint(pointerLike, { gridW: desiredW, gridH: desiredH });
+    if (!desiredHint) return null;
+    const hint = resolvePanelInsertionPlacement(this.plugin.settings.panelLayout, "", desiredHint);
+    this.ensureBoardGridCapacity(hint.gridY + hint.gridH);
+    return {
+      hint,
+      isValid: true,
+      fitted: false,
+      expanded: hint.gridY + hint.gridH > getPanelLayoutEndRow(this.plugin.settings.panelLayout),
+    };
   }
 
   updateExternalDropPreview(pointerLike, entries = []) {
@@ -3834,6 +5521,8 @@ class NestBoardView extends ItemView {
   clearExternalDropPreview() {
     this.pendingExternalDropEntries = [];
     this.pendingExternalDropHint = null;
+    this.externalDropPreviewTransfer = null;
+    this.externalDropPreviewEntries = [];
     this.clearPanelGridPreview();
   }
 
@@ -3909,6 +5598,7 @@ class NestBoardView extends ItemView {
     this.panelGridPreviewEl.style.setProperty("--cozy-panel-grid-column-span", String(gridW));
     this.panelGridPreviewEl.style.setProperty("--cozy-panel-grid-row-start", String(gridY + 1));
     this.panelGridPreviewEl.style.setProperty("--cozy-panel-grid-row-span", String(gridH));
+    this.ensureBoardGridCapacity(gridY + gridH);
   }
 
   clearPanelGridPreview() {
@@ -3916,6 +5606,7 @@ class NestBoardView extends ItemView {
       return;
     }
     this.panelGridPreviewEl.removeClass("is-visible", "is-invalid");
+    this.ensureBoardGridCapacity();
   }
 
   applyPanelTitlePresentation(panel, panelItem) {
@@ -3977,8 +5668,10 @@ class NestBoardView extends ItemView {
         return this.renderCustomLinks(parent);
       case "quick_actions":
         return this.renderQuickActions(parent, context.today, context.todayJournalExists);
+      case "control_center":
+        return this.renderControlCenter(parent, context.today, context.todayJournalExists);
       case "notebooks":
-        return this.renderGroups(parent, context.notebooks, context.today, context.todayJournalExists);
+        return this.renderGroups(parent, context.notebooks);
       case "vault_map":
         return this.renderVaultMapPanel(parent, context.notebooks);
       case "recent":
@@ -3987,6 +5680,8 @@ class NestBoardView extends ItemView {
         return this.renderPinnedNotes(parent);
       case "collection":
         return this.renderCollectionPanel(parent, panelItem);
+      case "browser":
+        return this.renderBrowserPanel(parent, panelItem);
       case "quick_note_draft":
         return this.renderQuickNoteDraftPanel(parent, panelItem);
       case "canvas_board":
@@ -4005,6 +5700,11 @@ class NestBoardView extends ItemView {
         return this.renderCozyGridPanel(parent, panelItem);
       case "tasks":
         return this.renderTaskNotesPanel(parent, context.todayJournalExists, context.petSummary);
+      case "tasknotes":
+      case "notion_bases":
+        return this.renderPluginIntegrationPanel(parent, panelItem);
+      case "timer":
+        return this.renderTimerPanel(parent, panelItem);
       case "pet":
         return this.renderPet(parent, context.petSummary);
       case "customization":
@@ -4012,6 +5712,226 @@ class NestBoardView extends ItemView {
       default:
         return this.renderCustomLinks(parent);
     }
+  }
+
+  renderTimerPanel(parent, panelItem) {
+    const taskTitle = getTimerTaskTitle(panelItem);
+    const panel = this.createPanel(parent, taskTitle);
+    panel.addClass("cozy-nest-timer-panel");
+    panel.setAttr("data-timer-style", normalizeTimerStyle(panelItem.timerStyle));
+    panel.setAttr("data-timer-mode", normalizeTimerMode(panelItem.timerMode));
+    if (panelItem.timerAccent) {
+      panel.style.setProperty("--cozy-timer-accent", panelItem.timerAccent);
+    }
+
+    const body = panel.createDiv({ cls: "cozy-nest-timer-body" });
+    const titleBlock = body.createDiv({ cls: "cozy-nest-timer-title-block" });
+    const taskTitleEl = titleBlock.createEl("h3", {
+      cls: "cozy-nest-timer-task-title",
+      text: taskTitle,
+    });
+    taskTitleEl.setAttr("title", taskTitle);
+
+    const styleSwitch = body.createDiv({
+      cls: "cozy-nest-timer-style-switch",
+      attr: {
+        role: "radiogroup",
+        "aria-label": "Estilo del reloj",
+      },
+    });
+    [
+      { id: "ring", label: "Circular", icon: "circle" },
+      { id: "digital", label: "Digital", icon: "clock-3" },
+      { id: "bar", label: "Barra", icon: "minus" },
+    ].forEach((option) => {
+      const active = normalizeTimerStyle(panelItem.timerStyle) === option.id;
+      const button = styleSwitch.createEl("button", {
+        cls: `cozy-nest-timer-style-button${active ? " is-active" : ""}`,
+        attr: {
+          type: "button",
+          title: option.label,
+          "aria-label": option.label,
+          "aria-pressed": String(active),
+          role: "radio",
+          "aria-checked": String(active),
+        },
+      });
+      button.setAttr("data-style", option.id);
+      setIcon(button, option.icon);
+      button.addEventListener("click", () => {
+        void this.plugin.setTimerPanelStyle(panelItem.id, option.id);
+      });
+    });
+
+    const face = body.createDiv({ cls: "cozy-nest-timer-face" });
+    face.createEl("img", {
+      cls: "cozy-nest-timer-theme-art",
+      attr: {
+        src: this.plugin.app.vault.adapter.getResourcePath(
+          this.plugin.getPluginResourcePath("themes/stardew-valley-cozy/assets/timer-frame-pixel-v1.png"),
+        ),
+        alt: "",
+        "aria-hidden": "true",
+        draggable: "false",
+        loading: "eager",
+      },
+    });
+    const ring = face.createDiv({ cls: "cozy-nest-timer-ring" });
+    const timeEl = ring.createEl("strong", {
+      cls: "cozy-nest-timer-time",
+      text: "25:00",
+      attr: {
+        "aria-live": "polite",
+        "aria-label": "25 minutos",
+      },
+    });
+    ring.createEl("span", {
+      cls: "cozy-nest-timer-status-dot",
+      attr: { "aria-hidden": "true" },
+    });
+    const statusEl = ring.createEl("span", {
+      cls: "cozy-nest-timer-status",
+      text: "Listo",
+    });
+    const progressTrack = body.createDiv({
+      cls: "cozy-nest-timer-progress",
+      attr: {
+        role: "progressbar",
+        "aria-label": "Progreso del temporizador",
+        "aria-valuemin": "0",
+        "aria-valuemax": "100",
+        "aria-valuenow": "0",
+      },
+    });
+    const progressBar = progressTrack.createDiv({ cls: "cozy-nest-timer-progress-bar" });
+
+    const controls = body.createDiv({ cls: "cozy-nest-timer-controls" });
+    const createTimerIconButton = (label, icon, className, onClick, isPrimary = false) => {
+      const button = controls.createEl("button", {
+        cls: `cozy-nest-timer-control${isPrimary ? " is-primary" : ""} ${className}`,
+        attr: {
+          type: "button",
+          title: label,
+          "aria-label": label,
+        },
+      });
+      setIcon(button, icon);
+      button.addEventListener("click", onClick);
+      return button;
+    };
+    const startButton = createTimerIconButton("Iniciar", "play", "cozy-nest-timer-start", () => {
+      void this.plugin.startTimerPanel(panelItem.id);
+    }, true);
+    const pauseButton = createTimerIconButton("Pausar", "pause", "cozy-nest-timer-pause", () => {
+      void this.plugin.pauseTimerPanel(panelItem.id);
+    });
+    const resetButton = createTimerIconButton("Reiniciar", "rotate-ccw", "cozy-nest-timer-reset", () => {
+      void this.plugin.resetTimerPanel(panelItem.id);
+    });
+    const initialMode = normalizeTimerMode(panelItem.timerMode);
+    const modeButton = createTimerIconButton(
+      initialMode === "countdown"
+        ? "Cuenta regresiva. Cambiar a cronometro"
+        : "Cronometro. Cambiar a cuenta regresiva",
+      initialMode === "countdown" ? "hourglass" : "timer",
+      "cozy-nest-timer-mode",
+      () => {
+        void this.plugin.toggleTimerPanelMode(panelItem.id);
+      },
+    );
+    modeButton.setAttr("aria-pressed", String(initialMode === "stopwatch"));
+
+    const binding = {
+      panelId: panelItem.id,
+      root: panel,
+      ring,
+      timeEl,
+      statusEl,
+      progressTrack,
+      progressBar,
+      startButton,
+      pauseButton,
+      resetButton,
+      modeButton,
+      startIcon: "play",
+      modeIcon: initialMode === "countdown" ? "hourglass" : "timer",
+      completing: false,
+    };
+    this.timerBindings.set(panelItem.id, binding);
+    this.updateTimerBinding(binding);
+    this.ensureTimerUiLoop();
+    return panel;
+  }
+
+  updateTimerBinding(binding) {
+    if (!binding?.root?.isConnected) {
+      if (binding?.panelId) this.timerBindings.delete(binding.panelId);
+      return;
+    }
+    const panelItem = this.plugin.settings.panelLayout.find((panel) => panel.id === binding.panelId && panel.type === "timer");
+    if (!panelItem) {
+      this.timerBindings.delete(binding.panelId);
+      return;
+    }
+    const snapshot = this.plugin.getTimerPanelSnapshot(panelItem);
+    const formattedTime = formatTimerSeconds(snapshot.displaySeconds);
+    binding.timeEl.setText(formattedTime);
+    binding.timeEl.setAttr("aria-label", `${formattedTime}. ${snapshot.statusLabel}`);
+    binding.statusEl.setText(snapshot.statusLabel);
+    binding.ring.style.setProperty("--cozy-timer-progress", `${Math.round(snapshot.progress * 360)}deg`);
+    const progressPercent = Math.round(snapshot.progress * 1000) / 10;
+    binding.progressBar.style.width = `${progressPercent}%`;
+    binding.progressTrack?.setAttr("aria-valuenow", String(progressPercent));
+    binding.root.setAttr("data-timer-status", snapshot.status);
+    binding.root.setAttr("data-timer-mode", snapshot.mode);
+    const startLabel = snapshot.status === "paused" ? "Continuar" : snapshot.status === "completed" ? "Repetir" : "Iniciar";
+    const startIcon = snapshot.status === "completed" ? "refresh-cw" : "play";
+    binding.startButton.setAttr("title", startLabel);
+    binding.startButton.setAttr("aria-label", startLabel);
+    if (binding.startIcon !== startIcon) {
+      setIcon(binding.startButton, startIcon);
+      binding.startIcon = startIcon;
+    }
+    binding.startButton.disabled = snapshot.status === "running";
+    binding.pauseButton.disabled = snapshot.status !== "running";
+    binding.resetButton.disabled = snapshot.status === "idle";
+    const modeLabel = snapshot.mode === "countdown"
+      ? "Cuenta regresiva. Cambiar a cronometro"
+      : "Cronometro. Cambiar a cuenta regresiva";
+    const modeIcon = snapshot.mode === "countdown" ? "hourglass" : "timer";
+    binding.modeButton.setAttr("title", modeLabel);
+    binding.modeButton.setAttr("aria-label", modeLabel);
+    binding.modeButton.setAttr("aria-pressed", String(snapshot.mode === "stopwatch"));
+    if (binding.modeIcon !== modeIcon) {
+      setIcon(binding.modeButton, modeIcon);
+      binding.modeIcon = modeIcon;
+    }
+
+    if (snapshot.completedNow && !binding.completing) {
+      binding.completing = true;
+      void this.plugin.completeTimerPanel(binding.panelId).finally(() => {
+        binding.completing = false;
+      });
+    }
+  }
+
+  ensureTimerUiLoop() {
+    if (this.timerUiInterval) return;
+    this.timerUiInterval = window.setInterval(() => {
+      if (!(this.timerBindings instanceof Map) || !this.timerBindings.size) {
+        this.stopTimerUiLoop();
+        return;
+      }
+      [...this.timerBindings.values()].forEach((binding) => this.updateTimerBinding(binding));
+    }, 1000);
+  }
+
+  stopTimerUiLoop() {
+    if (this.timerUiInterval) {
+      window.clearInterval(this.timerUiInterval);
+      this.timerUiInterval = null;
+    }
+    if (this.timerBindings instanceof Map) this.timerBindings.clear();
   }
 
   stopPetLoop() {
@@ -4413,6 +6333,73 @@ class NestBoardView extends ItemView {
     }, { passive: false });
   }
 
+  fitNotebookShelves(panel) {
+    if (!(panel instanceof HTMLElement) || typeof ResizeObserver === "undefined") {
+      return;
+    }
+
+    try { panel._cozyNestNotebookFitObserver?.disconnect?.(); } catch (_) {}
+    if (panel._cozyNestNotebookFitFrame != null) {
+      try { window.cancelAnimationFrame(panel._cozyNestNotebookFitFrame); } catch (_) {}
+    }
+
+    let lastObservedWidth = -1;
+    const fit = () => {
+      if (panel._cozyNestNotebookFitFrame != null) {
+        window.cancelAnimationFrame(panel._cozyNestNotebookFitFrame);
+      }
+      panel._cozyNestNotebookFitFrame = window.requestAnimationFrame(() => {
+        panel._cozyNestNotebookFitFrame = null;
+        if (!panel.isConnected) {
+          observer.disconnect();
+          return;
+        }
+
+        panel.querySelectorAll(".cozy-nest-notebook-shelf.is-shelf-view").forEach((shelf) => {
+          if (!(shelf instanceof HTMLElement)) {
+            return;
+          }
+          const cards = Array.from(shelf.querySelectorAll(":scope > .cozy-nest-notebook-card.is-shelf-card"));
+          if (!cards.length) {
+            return;
+          }
+
+          const shelfStyle = window.getComputedStyle(shelf);
+          const gap = Number.parseFloat(shelfStyle.columnGap) || 0;
+          const padding = (Number.parseFloat(shelfStyle.paddingLeft) || 0) + (Number.parseFloat(shelfStyle.paddingRight) || 0);
+          const currentScale = clamp(
+            Number.parseFloat(shelfStyle.getPropertyValue("--cozy-shelf-fit")) || 1,
+            0.44,
+            1,
+          );
+          const naturalCardsWidth = cards.reduce((total, card) => (
+            total + card.getBoundingClientRect().width / currentScale
+          ), 0);
+          const availableWidth = Math.max(1, shelf.clientWidth - padding - gap * Math.max(0, cards.length - 1));
+          const scale = Math.min(1, Math.max(0.44, availableWidth / Math.max(1, naturalCardsWidth)));
+          const nextScale = scale.toFixed(3);
+          if (shelf.style.getPropertyValue("--cozy-shelf-fit") !== nextScale) {
+            shelf.style.setProperty("--cozy-shelf-fit", nextScale);
+          }
+        });
+      });
+    };
+
+    const observer = new ResizeObserver((entries) => {
+      const width = Number(entries?.[0]?.contentRect?.width ?? panel.clientWidth);
+      // El zoom modifica la altura. Solo recalcular cuando cambia el ancho evita
+      // el ciclo ResizeObserver -> zoom -> altura -> ResizeObserver.
+      if (Math.abs(width - lastObservedWidth) < 0.5) {
+        return;
+      }
+      lastObservedWidth = width;
+      fit();
+    });
+    panel._cozyNestNotebookFitObserver = observer;
+    observer.observe(panel);
+    fit();
+  }
+
   createChip(parent, label) {
     const chip = parent.createEl("span", { cls: "cozy-nest-chip", text: label });
     this.plugin.applyThemeFrameAsset(chip, "chipFrame", { defaultRadius: 999 });
@@ -4509,6 +6496,12 @@ class NestBoardView extends ItemView {
           icon: "plus",
           onClick: () => this.plugin.openCustomLinkModal(),
         }];
+      case "recent":
+        return [{
+          title: "Agregar favorita",
+          icon: "star",
+          onClick: () => { void this.plugin.addPinnedNoteWithPrompt(); },
+        }];
       case "pinned_notes":
         return [{
           title: "Fijar nota",
@@ -4519,7 +6512,7 @@ class NestBoardView extends ItemView {
         return [{
           title: "Refrescar graph",
           icon: "refresh-cw",
-          onClick: () => this.render(),
+          onClick: () => this.refreshPanelInstance(panelItem.id),
         }, {
           title: "Abrir graph aparte",
           icon: "external-link",
@@ -4529,7 +6522,7 @@ class NestBoardView extends ItemView {
         return [{
           title: "Recargar",
           icon: "refresh-cw",
-          onClick: () => this.render(),
+          onClick: () => this.refreshPanelInstance(panelItem.id),
         }];
       case "vault_note":
         return [{
@@ -4548,6 +6541,37 @@ class NestBoardView extends ItemView {
             if (path) void this.plugin.app.workspace.openLinkText(path, "", false);
           },
         }];
+      case "tasknotes":
+      case "notion_bases":
+        return [{
+          title: "Abrir aparte",
+          icon: "external-link",
+          onClick: () => {
+            const file = this.resolvePluginIntegrationFile(panelItem);
+            if (file) void this.openPluginIntegrationFile(panelItem.type, file);
+          },
+        }, {
+          title: "Recargar vista",
+          icon: "refresh-cw",
+          onClick: () => this.refreshPanelInstance(panelItem.id),
+        }];
+      case "timer": {
+        const actions = [{
+          title: "Configurar reloj",
+          icon: "settings",
+          onClick: () => this.plugin.openTimerPanelModal(panelItem.id),
+        }];
+        if (panelItem.timerTaskPath) {
+          actions.push({
+            title: "Abrir tarea",
+            icon: "external-link",
+            onClick: () => {
+              void this.plugin.app.workspace.openLinkText(panelItem.timerTaskPath, "", false);
+            },
+          });
+        }
+        return actions;
+      }
       case "image_gallery":
         return [{
           title: "Elegir carpeta",
@@ -4558,6 +6582,33 @@ class NestBoardView extends ItemView {
             }).open();
           },
         }];
+      case "canvas_board": {
+        const canvasItems = (panelItem.items || [])
+          .map((entry) => ({
+            item: entry,
+            file: this.plugin.app.vault.getAbstractFileByPath(entry.path),
+          }))
+          .filter(({ file }) => file instanceof TFile && file.extension === "canvas");
+        const actions = [{
+          title: "Agregar Canvas activo",
+          icon: "plus",
+          onClick: () => { void this.plugin.addActiveFileToPanel(panelItem.id); },
+        }];
+        if (canvasItems.length === 1) {
+          const [{ item, file }] = canvasItems;
+          actions.unshift({
+            title: "Abrir Canvas aparte",
+            icon: "external-link",
+            onClick: () => { void this.plugin.openFile(file); },
+          });
+          actions.push({
+            title: "Quitar Canvas de la ventana",
+            icon: "x",
+            onClick: () => { void this.plugin.removePanelItem(panelItem.id, item.id); },
+          });
+        }
+        return actions;
+      }
       case "image_frame":
         return [{
           title: "Cambiar imagen",
@@ -4627,7 +6678,7 @@ class NestBoardView extends ItemView {
       const menu = new Menu();
       actions.forEach(({ title, icon, onClick }) => {
         menu.addItem((item) => {
-          item.setTitle(title);
+          item.setTitle(this.plugin.t(title));
           if (icon) item.setIcon(icon);
           item.onClick(onClick);
         });
@@ -4653,7 +6704,7 @@ class NestBoardView extends ItemView {
 
     const stats = panel.createDiv({ cls: "cozy-nest-stat-list" });
     this.createStatLine(stats, "Ruta del journal", `${this.plugin.settings.journalFolder}/${today.getFullYear()}/${toDateKey(today)}.md`);
-    this.createStatLine(stats, "Mes visible", formatMonthLabel(this.currentMonth));
+    this.createStatLine(stats, "Mes visible", formatMonthLabel(this.currentMonth, this.plugin.getLocale()));
     this.createStatLine(stats, "Template activo", this.plugin.getThemePackLabel(this.plugin.settings.themePackId));
     this.createStatLine(stats, "Paleta activa", this.plugin.getThemeLabel(this.plugin.settings.themePreset));
     return panel;
@@ -4672,6 +6723,426 @@ class NestBoardView extends ItemView {
     const line = parent.createDiv({ cls: "cozy-nest-stat-line" });
     line.createEl("span", { cls: "cozy-nest-stat-label", text: label });
     line.createEl("span", { cls: "cozy-nest-stat-value", text: value });
+  }
+
+  createControlSection(parent, title, description = "", isOpen = false) {
+    const sectionId = `control-${slugify(title) || String(title || "").toLowerCase().trim()}`;
+    const details = parent.createEl("details", { cls: "cozy-nest-control-section" });
+    const savedState = this.customizationSectionOpenState instanceof Map
+      ? this.customizationSectionOpenState.get(sectionId)
+      : undefined;
+    if (savedState === undefined ? isOpen : Boolean(savedState)) {
+      details.setAttr("open", "");
+    }
+    const summary = details.createEl("summary", { cls: "cozy-nest-control-section-summary" });
+    const copy = summary.createDiv({ cls: "cozy-nest-control-section-copy" });
+    copy.createEl("strong", { text: title });
+    if (description) copy.createEl("span", { text: description });
+    details.addEventListener("toggle", () => {
+      if (!(this.customizationSectionOpenState instanceof Map)) {
+        this.customizationSectionOpenState = new Map();
+      }
+      this.customizationSectionOpenState.set(sectionId, details.open);
+    });
+    return details.createDiv({ cls: "cozy-nest-control-section-body" });
+  }
+
+  renderControlThemePicker(parent) {
+    const themeList = parent.createDiv({ cls: "cozy-nest-theme-list cozy-nest-control-theme-list" });
+    this.plugin.getAvailableThemePacks().forEach((pack) => {
+      const button = themeList.createEl("button", {
+        cls: `cozy-nest-theme-button cozy-nest-control-theme-button${this.plugin.settings.themePackId === pack.id ? " is-active" : ""}`,
+        attr: { type: "button", title: pack.description || pack.label },
+      });
+      button.addEventListener("click", async () => {
+        if (this.plugin.settings.themePackId === pack.id) return;
+        this.plugin.settings.themePackId = pack.id;
+        await this.plugin.savePluginSettings();
+      });
+      const swatches = button.createDiv({ cls: "cozy-nest-theme-swatches" });
+      (pack.previewSwatches || []).slice(0, 4).forEach((swatch) => {
+        const dot = swatches.createSpan({ cls: "cozy-nest-theme-dot" });
+        dot.style.backgroundColor = swatch;
+      });
+      const copy = button.createDiv({ cls: "cozy-nest-theme-copy" });
+      copy.createEl("strong", { text: pack.label });
+    });
+  }
+
+  renderControlAppearance(parent) {
+    const colorRow = parent.createDiv({ cls: "cozy-nest-control-color-row" });
+    const colorCopy = colorRow.createDiv({ cls: "cozy-nest-control-color-copy" });
+    colorCopy.createEl("strong", { text: "Color de ventanas" });
+    colorCopy.createEl("span", { text: "Puedes elegir uno o dejar que cada tema use el suyo." });
+    const globalColor = normalizeOptionalColorHex(this.plugin.settings.globalPanelColor);
+    const picker = colorRow.createEl("input", {
+      cls: "cozy-nest-control-color-input",
+      attr: { type: "color", value: globalColor || "#ffffff", "aria-label": "Color de ventanas" },
+    });
+    picker.addEventListener("change", async () => {
+      this.plugin.settings.globalPanelColor = normalizeOptionalColorHex(picker.value);
+      await this.plugin.savePluginSettings();
+    });
+    const followTheme = colorRow.createEl("button", {
+      cls: "cozy-nest-inline-button",
+      text: "Usar color del tema",
+      attr: { type: "button" },
+    });
+    followTheme.addEventListener("click", async () => {
+      this.plugin.settings.globalPanelColor = "";
+      await this.plugin.savePluginSettings();
+    });
+
+    this.createControlSlider(
+      parent,
+      "Solidez de ventanas",
+      normalizePanelOpacityPercent(this.plugin.settings.globalPanelOpacity, DEFAULT_SETTINGS.globalPanelOpacity),
+      15,
+      100,
+      5,
+      async (value, commit) => {
+        const next = normalizePanelOpacityPercent(value, DEFAULT_SETTINGS.globalPanelOpacity);
+        this.plugin.settings.globalPanelOpacity = next;
+        this.plugin.previewPanelBackgrounds({ globalPanelOpacity: next });
+        if (commit) await this.plugin.savePluginSettings({ silent: true });
+      },
+    );
+    parent.createEl("p", {
+      cls: "cozy-nest-control-hint",
+      text: "100% es completamente solido; los valores bajos dejan ver el fondo.",
+    });
+  }
+
+  renderControlBackground(parent) {
+    const modes = [
+      { id: "auto", label: "Tema" },
+      { id: "image", label: "Imagen" },
+      { id: "color", label: "Color" },
+      { id: "gradient", label: "Gradiente" },
+    ];
+    const currentMode = ["auto", "image", "color", "gradient"].includes(this.plugin.settings.boardBackgroundMode)
+      ? this.plugin.settings.boardBackgroundMode
+      : "auto";
+    const modeGrid = parent.createDiv({ cls: "cozy-nest-control-mode-grid" });
+    modes.forEach((mode) => {
+      const button = modeGrid.createEl("button", {
+        cls: `cozy-nest-control-mode${currentMode === mode.id ? " is-active" : ""}`,
+        text: mode.label,
+        attr: { type: "button" },
+      });
+      button.addEventListener("click", async () => {
+        if (this.plugin.settings.boardBackgroundMode === mode.id) return;
+        this.plugin.settings.boardBackgroundMode = mode.id;
+        await this.plugin.savePluginSettings();
+      });
+    });
+
+    const preview = parent.createDiv({ cls: "cozy-nest-control-background-preview" });
+    const backdrop = this.plugin.resolveBoardBackground();
+    if (backdrop?.backgroundImage) {
+      preview.style.backgroundImage = backdrop.backgroundImage;
+      preview.style.backgroundPosition = `${backdrop.posX || "50%"} ${backdrop.posY || "50%"}`;
+    }
+    const previewCopy = preview.createDiv({ cls: "cozy-nest-control-background-preview-copy" });
+    previewCopy.createEl("strong", { text: currentMode === "auto" ? "Fondo del tema" : currentMode === "image" ? "Imagen del vault" : currentMode === "gradient" ? "Gradiente" : "Color" });
+    previewCopy.createEl("span", {
+      text: this.plugin.settings.boardBackgroundImagePath || "Arrastra una imagen aqui para usarla como fondo.",
+    });
+    this.attachDropZone(preview, async (files) => {
+      const imageFile = files.find((file) => this.plugin.isSupportedImageFile(file));
+      if (!imageFile) {
+        new Notice("Necesito una imagen del vault para usarla como fondo general.");
+        return;
+      }
+      await this.plugin.setBoardBackground(imageFile);
+    }, {
+      hoverClass: "is-drop-target",
+      enableAutoScroll: false,
+      onDragOver: (event) => event.stopPropagation(),
+    });
+    preview.addEventListener("dragenter", (event) => event.stopPropagation());
+
+    const imageActions = parent.createDiv({ cls: "cozy-nest-control-background-actions" });
+    const chooseImage = imageActions.createEl("button", {
+      cls: "cozy-nest-inline-button mod-cta",
+      text: "Elegir imagen",
+      attr: { type: "button" },
+    });
+    chooseImage.addEventListener("click", () => {
+      new ImageSuggestModal(this.plugin.app, async (imageFile) => {
+        await this.plugin.setBoardBackground(imageFile);
+      }).open();
+    });
+    if (this.plugin.settings.boardBackgroundImagePath || currentMode !== "auto") {
+      const useTheme = imageActions.createEl("button", {
+        cls: "cozy-nest-inline-button",
+        text: "Volver al tema",
+        attr: { type: "button" },
+      });
+      useTheme.addEventListener("click", async () => {
+        await this.plugin.clearBoardBackground();
+      });
+    }
+
+    if (currentMode === "color" || currentMode === "gradient") {
+      const colors = parent.createDiv({ cls: "cozy-nest-control-background-colors" });
+      const first = colors.createEl("label", { cls: "cozy-nest-control-color-field" });
+      first.createSpan({ text: currentMode === "gradient" ? "Color inicial" : "Color" });
+      const firstInput = first.createEl("input", {
+        attr: { type: "color", value: this.plugin.settings.boardBackgroundColor1 || "#f5e8cf" },
+      });
+      firstInput.addEventListener("change", async () => {
+        this.plugin.settings.boardBackgroundColor1 = normalizeColorHex(firstInput.value, "#f5e8cf");
+        await this.plugin.savePluginSettings();
+      });
+      if (currentMode === "gradient") {
+        const second = colors.createEl("label", { cls: "cozy-nest-control-color-field" });
+        second.createSpan({ text: "Color final" });
+        const secondInput = second.createEl("input", {
+          attr: { type: "color", value: this.plugin.settings.boardBackgroundColor2 || "#d78a55" },
+        });
+        secondInput.addEventListener("change", async () => {
+          this.plugin.settings.boardBackgroundColor2 = normalizeColorHex(secondInput.value, "#d78a55");
+          await this.plugin.savePluginSettings();
+        });
+      }
+    }
+  }
+
+  renderControlCenter(parent, today, todayJournalExists) {
+    const panel = this.createPanel(parent, "Centro de controles", "Idioma, temas, fondo y controles esenciales en un solo lugar.");
+    panel.addClass("cozy-nest-control-center-panel");
+
+    const now = new Date();
+    const hero = panel.createDiv({ cls: "cozy-nest-control-hero" });
+    hero.createEl("div", { cls: "cozy-nest-control-time", text: `${pad(now.getHours())}:${pad(now.getMinutes())}` });
+    const heroMeta = hero.createDiv({ cls: "cozy-nest-control-hero-meta" });
+    heroMeta.createEl("span", { text: now.toLocaleDateString(this.plugin.getLocale(), { weekday: "long" }) });
+    heroMeta.createEl("strong", { text: now.toLocaleDateString(this.plugin.getLocale(), { day: "2-digit", month: "short" }) });
+
+    const languageControl = panel.createDiv({ cls: "cozy-nest-control-language" });
+    const languageCopy = languageControl.createDiv({ cls: "cozy-nest-control-language-copy" });
+    languageCopy.createEl("strong", { text: "Idioma del dashboard" });
+    languageCopy.createEl("span", { text: "Cambia toda la interfaz de NestBoard." });
+    const languageSelect = languageControl.createEl("select", {
+      cls: "cozy-nest-control-language-select",
+      attr: { "aria-label": "Idioma del dashboard" },
+    });
+    LANGUAGE_OPTIONS.forEach((option) => {
+      languageSelect.createEl("option", { value: option.id, text: option.label });
+    });
+    languageSelect.value = this.plugin.getLanguage();
+    languageSelect.addEventListener("change", async () => {
+      await this.plugin.setLanguage(languageSelect.value);
+      this.plugin.refreshViews();
+    });
+
+    const commandGrid = panel.createDiv({ cls: "cozy-nest-control-command-grid" });
+    this.createControlButton(commandGrid, "Panel", "Agregar ventana", async () => {
+      new AddWindowModal(this.app, this.plugin).open();
+    }, true);
+    this.createControlButton(commandGrid, "Cuaderno", "Nuevo grupo", async () => {
+      await this.plugin.createGroupWithPrompt();
+    });
+    this.createControlButton(commandGrid, "Nota", "Nueva nota", async () => {
+      await this.plugin.createNoteWithPrompt();
+    });
+    this.createControlButton(commandGrid, "Captura", "Quick note", async () => {
+      await this.plugin.createQuickNote();
+    });
+    this.createControlButton(commandGrid, todayJournalExists ? "Journal" : "Crear", todayJournalExists ? "Abrir hoy" : "Journal hoy", async () => {
+      await this.plugin.openOrCreateJournal(today);
+    });
+    this.createControlButton(commandGrid, this.dashboardEditMode ? "Listo" : "Mover", this.dashboardEditMode ? "Cerrar edicion" : "Editar tablero", () => {
+      this.dashboardEditMode = !this.dashboardEditMode;
+      this.render();
+    });
+
+    const themes = this.createControlSection(
+      panel,
+      "Temas",
+      "Elige el aspecto completo del dashboard.",
+      true,
+    );
+    this.renderControlThemePicker(themes);
+
+    const background = this.createControlSection(
+      panel,
+      "Fondo",
+      "Imagen, color o fondo del tema.",
+      true,
+    );
+    this.renderControlBackground(background);
+
+    const appearance = this.createControlSection(
+      panel,
+      "Apariencia",
+      "Color y solidez de las ventanas.",
+      false,
+    );
+    this.renderControlAppearance(appearance);
+
+    const switches = this.createControlSection(
+      panel,
+      "Controles esenciales",
+      "Seguridad y calendario.",
+      false,
+    );
+    this.createControlSwitch(switches, "Modo seguro", this.plugin.settings.safeMode !== false, async (value) => {
+      this.plugin.settings.safeMode = Boolean(value);
+      await this.plugin.savePluginSettings();
+    }, "Bloquea crear, mover o editar notas desde el dashboard.");
+    this.createControlSwitch(switches, "Lunes primero", Boolean(this.plugin.settings.calendarStartsMonday), async (value) => {
+      this.plugin.settings.calendarStartsMonday = Boolean(value);
+      await this.plugin.savePluginSettings();
+    }, "Orden del calendario mensual.");
+
+    const integrations = this.createControlSection(
+      panel,
+      "Plugins activos",
+      "Integraciones disponibles en este vault.",
+      false,
+    );
+    const activeIntegrations = this.getIntegrationStatusList().filter((integration) => integration.active || integration.installed);
+    const integrationGrid = integrations.createDiv({ cls: "cozy-nest-integration-grid" });
+    activeIntegrations.forEach((integration) => {
+      const item = integrationGrid.createDiv({ cls: "cozy-nest-integration-chip" });
+      item.toggleClass("is-active", integration.active);
+      item.toggleClass("is-installed", integration.installed && !integration.active);
+      if (integration.active && integration.panelType) {
+        item.addClass("is-draggable");
+        item.setAttr("draggable", "true");
+        item.setAttr("role", "button");
+        item.setAttr("tabindex", "0");
+        item.setAttr("aria-label", `Arrastrar ${integration.name} al tablero`);
+        item.addEventListener("dragstart", (event) => {
+          if (!event.dataTransfer) return;
+          this.draggedIntegrationType = integration.panelType;
+          event.dataTransfer.effectAllowed = "copy";
+          event.dataTransfer.setData(INTEGRATION_DRAG_TYPE, integration.panelType);
+          event.dataTransfer.setData("text/plain", integration.name);
+          item.addClass("is-dragging");
+        });
+        item.addEventListener("dragend", () => {
+          this.draggedIntegrationType = null;
+          this.integrationDragEndedAt = Date.now();
+          item.removeClass("is-dragging");
+        });
+        const addIntegrationWindow = () => {
+          if (Date.now() - Number(this.integrationDragEndedAt || 0) < 300) return;
+          void this.plugin.addPanel(integration.panelType, "center");
+        };
+        item.addEventListener("click", addIntegrationWindow);
+        item.addEventListener("keydown", (event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          addIntegrationWindow();
+        });
+      }
+      item.createEl("strong", { text: integration.name });
+      item.createEl("span", {
+        text: integration.active && integration.panelType
+          ? "Activo · arrastra al tablero"
+          : integration.active
+            ? "Activo"
+            : integration.installed
+              ? "Instalado"
+              : "No activo",
+      });
+      item.setAttr("title", integration.note);
+    });
+    if (!activeIntegrations.length) {
+      integrations.createEl("p", {
+        cls: "cozy-nest-control-hint",
+        text: "No hay integraciones activas para mostrar.",
+      });
+    }
+
+    return panel;
+  }
+
+  createControlButton(parent, label, detail, onClick, isPrimary = false) {
+    const button = parent.createEl("button", {
+      cls: `cozy-nest-control-button${isPrimary ? " mod-primary" : ""}`,
+      attr: { type: "button" },
+    });
+    button.createEl("strong", { text: label });
+    button.createEl("span", { text: detail });
+    button.addEventListener("click", onClick);
+    return button;
+  }
+
+  createControlSwitch(parent, label, value, onChange, description = "") {
+    const row = parent.createEl("label", { cls: "cozy-nest-control-switch" });
+    const copy = row.createDiv({ cls: "cozy-nest-control-switch-copy" });
+    copy.createEl("strong", { text: label });
+    if (description) {
+      copy.createEl("span", { text: description });
+    }
+    const input = row.createEl("input", {
+      attr: { type: "checkbox", "aria-label": label },
+    });
+    input.checked = Boolean(value);
+    row.createSpan({ cls: "cozy-nest-control-switch-track" });
+    input.addEventListener("change", async () => {
+      input.disabled = true;
+      try {
+        await onChange(Boolean(input.checked));
+      } finally {
+        input.disabled = false;
+      }
+    });
+    return row;
+  }
+
+  createControlSlider(parent, label, value, min, max, step, onChange) {
+    const row = parent.createDiv({ cls: "cozy-nest-control-slider" });
+    const top = row.createDiv({ cls: "cozy-nest-control-slider-top" });
+    top.createEl("strong", { text: label });
+    const valueEl = top.createEl("span", { text: `${value}%` });
+    const input = row.createEl("input", {
+      attr: {
+        type: "range",
+        min: String(min),
+        max: String(max),
+        step: String(step),
+        value: String(value),
+        "aria-label": label,
+      },
+    });
+    input.addEventListener("input", async () => {
+      const next = Number(input.value);
+      valueEl.setText(`${next}%`);
+      await onChange(next, false);
+    });
+    input.addEventListener("change", async () => {
+      await onChange(Number(input.value), true);
+    });
+    return row;
+  }
+
+  getIntegrationStatusList() {
+    const plugins = this.plugin.app.plugins?.plugins || {};
+    const manifests = this.plugin.app.plugins?.manifests || {};
+    const integrations = [
+      { id: "notion-bases", name: "Notion Bases", panelType: "notion_bases", note: "Arrastralo al tablero para montar una base como ventana nativa." },
+      { id: "tasknotes", name: "TaskNotes", panelType: "tasknotes", note: "Arrastralo al tablero para montar la vista de tareas como ventana nativa." },
+      { id: "dataview", name: "Dataview", note: "Ideal para paneles con queries y tablas dinamicas." },
+      { id: "obsidian-tasks-plugin", name: "Tasks", note: "Compatible con tareas Markdown y queries del plugin Tasks." },
+      { id: "calendar", name: "Calendar", note: "Complementa el calendario de journals de NestBoard." },
+      { id: "obsidian-kanban", name: "Kanban", note: "NestBoard puede montar boards markdown en ventanas libres." },
+      { id: "table-editor-obsidian", name: "Tables", note: "Las tablas Markdown renderizadas se pueden estilizar dentro del dashboard." },
+      { id: "templater-obsidian", name: "Templater", note: "Usable desde botones de comando y flujos de creacion." },
+      { id: "quickadd", name: "QuickAdd", note: "Buen candidato para botones de captura personalizados." },
+      { id: "obsidian-excalidraw-plugin", name: "Excalidraw", note: "NestBoard detecta notas Excalidraw como material visual." },
+      { id: "obsidian-style-settings", name: "Style Settings", note: "Puede convivir con los tokens visuales del dashboard." },
+    ];
+
+    return integrations.map((integration) => ({
+      ...integration,
+      active: Boolean(plugins[integration.id]),
+      installed: Boolean(plugins[integration.id] || manifests[integration.id]),
+    }));
   }
 
   createVaultStat(parent, label, value) {
@@ -4723,7 +7194,7 @@ class NestBoardView extends ItemView {
       meta.createSpan({ text: extensionLabel });
       button.createSpan({
         cls: "cozy-nest-vault-file-date",
-        text: formatCompactDate(new Date(file.stat?.mtime || Date.now())),
+        text: formatCompactDate(new Date(file.stat?.mtime || Date.now()), this.plugin.getLocale()),
       });
     }
     return button;
@@ -4774,7 +7245,7 @@ class NestBoardView extends ItemView {
     const stats = body.createDiv({ cls: "cozy-nest-vault-stats" });
     this.createVaultStat(stats, "Notas", overview.markdownCount);
     this.createVaultStat(stats, "Cuadernos", overview.notebookCount);
-    this.createVaultStat(stats, "Imagenes", overview.imageCount);
+    this.createVaultStat(stats, "Imágenes", overview.imageCount);
     this.createVaultStat(stats, "Archivos", overview.fileCount);
 
     const resultsHeader = body.createDiv({ cls: "cozy-nest-vault-results-header" });
@@ -4812,7 +7283,7 @@ class NestBoardView extends ItemView {
     const stats = panel.createDiv({ cls: "cozy-nest-vault-map-stats" });
     this.createVaultStat(stats, "Notas", overview.markdownCount);
     this.createVaultStat(stats, "Canvas", overview.canvasCount);
-    this.createVaultStat(stats, "Imagenes", overview.imageCount);
+    this.createVaultStat(stats, "Imágenes", overview.imageCount);
     this.createVaultStat(stats, "Carpetas", overview.folderCount);
 
     const sections = panel.createDiv({ cls: "cozy-nest-vault-map-sections" });
@@ -4855,23 +7326,26 @@ class NestBoardView extends ItemView {
     const onDragOver = typeof options.onDragOver === "function" ? options.onDragOver : null;
     const onReset = typeof options.onReset === "function" ? options.onReset : null;
     const onAutoScroll = typeof options.onAutoScroll === "function" ? options.onAutoScroll : null;
+    const emptyNotice = options.emptyNotice || "No pude leer ese contenido arrastrado.";
     const enableAutoScroll = options.enableAutoScroll !== false;
+    const resetOnReject = options.resetOnReject === true;
     let depth = 0;
 
     const activate = () => element.addClass(hoverClass);
-    const reset = () => {
+    const reset = (notify = true) => {
       depth = 0;
       element.removeClass(hoverClass);
       if (enableAutoScroll && this.edgeScroller) {
         this.edgeScroller.stop();
       }
-      if (onReset) {
+      if (notify && onReset) {
         try { onReset(); } catch (_) { /* noop */ }
       }
     };
 
     element.addEventListener("dragenter", (event) => {
       if (!event.dataTransfer || !shouldHandle(event)) {
+        if (resetOnReject) reset();
         return;
       }
       depth += 1;
@@ -4888,6 +7362,7 @@ class NestBoardView extends ItemView {
 
     element.addEventListener("dragover", (event) => {
       if (!event.dataTransfer || !shouldHandle(event)) {
+        if (resetOnReject) reset();
         return;
       }
       event.preventDefault();
@@ -4904,25 +7379,43 @@ class NestBoardView extends ItemView {
     element.addEventListener("dragleave", () => {
       depth = Math.max(0, depth - 1);
       if (!depth) {
-        element.removeClass(hoverClass);
+        reset();
       }
     });
 
     element.addEventListener("drop", async (event) => {
       if (!shouldHandle(event)) {
+        if (resetOnReject) reset();
         return;
       }
       event.preventDefault();
       event.stopPropagation();
-      reset();
-      const entries = resolveEntries(event.dataTransfer);
+      // Conservamos el preview/hint hasta completar el drop. Si lo limpiaramos
+      // antes, el board podria achicarse y cambiar la fila elegida justo al soltar.
+      reset(false);
+      let entries = [];
+      try {
+        entries = await Promise.resolve(resolveEntries(event.dataTransfer, event));
+      } catch (error) {
+        console.warn("[cozy-nest] No se pudo resolver el contenido arrastrado.", error);
+      }
       if (!entries.length) {
-        new Notice("No pude leer esa nota arrastrada desde el lateral.");
+        if (onReset) {
+          try { onReset(); } catch (_) { /* noop */ }
+        }
+        new Notice(emptyNotice);
         return;
       }
       // Pasamos el event como segundo arg. Los callers antiguos lo ignoran (one-arg).
-      await onDrop(entries, event);
+      try {
+        await onDrop(entries, event);
+      } finally {
+        if (onReset) {
+          try { onReset(); } catch (_) { /* noop */ }
+        }
+      }
     });
+    return { reset };
   }
 
   isNotebookReorderDrag(dataTransfer) {
@@ -4945,6 +7438,7 @@ class NestBoardView extends ItemView {
         return;
       }
       const board = this.boardEl;
+      const activePanelItem = this.plugin.settings.panelLayout.find((item) => item.id === panelItem.id) || panelItem;
       const metrics = this.getBoardGridMetrics(board);
       const slotRect = slot.getBoundingClientRect();
       if (!metrics) {
@@ -4953,29 +7447,29 @@ class NestBoardView extends ItemView {
 
       event.preventDefault();
       event.stopPropagation();
-      this.draggedPanelId = panelItem.id;
+      this.draggedPanelId = activePanelItem.id;
       this.pendingPanelMove = null;
       this.activePanelDrag = {
-        id: panelItem.id,
+        id: activePanelItem.id,
         offsetX: event.clientX - slotRect.left,
         offsetY: event.clientY - slotRect.top,
       };
       slot.addClass("is-dragging");
-      this.showPanelGridPreview(panelItem.gridX || 0, panelItem.gridY || 0, panelItem.gridW || 3, panelItem.gridH || panelHeightToGridRows(panelItem.height));
+      this.showPanelGridPreview(activePanelItem.gridX || 0, activePanelItem.gridY || 0, activePanelItem.gridW || 3, activePanelItem.gridH || panelHeightToGridRows(activePanelItem.height));
 
       // Auto-scroll cuando el usuario mueve la ventana cerca de los bordes del host.
       const scrollHost = this.getScrollHost();
       if (scrollHost && this.edgeScroller) {
         this.edgeScroller.start(scrollHost, ({ clientX, clientY }) => {
-          if (this.activePanelDrag?.id === panelItem.id) {
-            this.updateActivePanelDragPreview({ clientX, clientY }, panelItem);
+          if (this.activePanelDrag?.id === activePanelItem.id) {
+            this.updateActivePanelDragPreview({ clientX, clientY }, activePanelItem);
           }
         });
       }
 
       const handleMove = (moveEvent) => {
         if (this.edgeScroller) this.edgeScroller.update(moveEvent.clientX, moveEvent.clientY);
-        this.updateActivePanelDragPreview(moveEvent, panelItem);
+        this.updateActivePanelDragPreview(moveEvent, activePanelItem);
       };
 
       const handleUp = async () => {
@@ -4986,13 +7480,13 @@ class NestBoardView extends ItemView {
         this.draggedPanelId = null;
         this.activePanelDrag = null;
         this.clearPanelGridPreview();
-        const nextMove = this.pendingPanelMove?.id === panelItem.id ? this.pendingPanelMove : null;
+        const nextMove = this.pendingPanelMove?.id === activePanelItem.id ? this.pendingPanelMove : null;
         this.pendingPanelMove = null;
         if (nextMove) {
-          await this.plugin.updatePanel(panelItem.id, {
+          await this.plugin.updatePanel(activePanelItem.id, {
             gridX: nextMove.gridX,
             gridY: nextMove.gridY,
-          }, { preferredId: panelItem.id, usePushDown: false });
+          }, { preferredId: activePanelItem.id, usePushDown: false });
         }
       };
 
@@ -5043,6 +7537,8 @@ class NestBoardView extends ItemView {
       await this.plugin.setHeroBackground(imageFile);
     }, {
       hoverClass: "is-drop-target",
+      resolveEntries: (dataTransfer) => this.plugin.resolveDroppedEntriesWithWebImages(dataTransfer),
+      emptyNotice: "No pude descargar esa imagen. Prueba arrastrando la imagen directamente, no el enlace de la pagina.",
     });
 
     if (!this.plugin.getHeroBackgroundUrl()) {
@@ -5089,11 +7585,90 @@ class NestBoardView extends ItemView {
     });
   }
 
+  attachNativeCanvasDropBridge(root) {
+    const dragManager = this.plugin.app?.dragManager;
+    if (!(root instanceof HTMLElement) || typeof dragManager?.handleDrop !== "function") {
+      return;
+    }
+    dragManager.handleDrop(root, (event, draggable, checking) => {
+      const candidates = [];
+      if (draggable?.file) candidates.push(draggable.file);
+      if (Array.isArray(draggable?.files)) candidates.push(...draggable.files);
+      const canvasFile = candidates.find((entry) => (
+        entry instanceof TFile && String(entry.extension || "").toLowerCase() === "canvas"
+      ));
+      if (!canvasFile) return null;
+
+      const target = event?.target instanceof Element ? event.target : null;
+      if (target?.closest?.(".cozy-nest-panel")) return null;
+      const descriptor = this.getExternalBoardDropDescriptor([canvasFile]);
+      const hint = this.pendingExternalDropHint
+        || this.resolveAdaptiveGridDropHint(event, descriptor?.sizeHint || {})?.hint
+        || this.computeGridDropHint(event, descriptor?.sizeHint || {});
+      if (!checking) {
+        // Evita que el drop generico del mismo fondo procese una segunda vez
+        // este Canvas despues de que el gestor nativo de Obsidian lo acepte.
+        event.cozyNestNativeCanvasDropHandled = true;
+        event.preventDefault();
+        this.clearExternalDropPreview();
+        void this.plugin.addPanel(
+          "canvas_board",
+          "center",
+          hint,
+          { items: [{ kind: "file", path: canvasFile.path }] },
+        ).then((created) => {
+          if (created) {
+            new Notice(`Ventana creada: ${canvasFile.basename || canvasFile.name || canvasFile.path}`);
+          }
+        });
+      } else {
+        this.updateExternalDropPreview(event, [canvasFile]);
+      }
+      return {
+        hoverEl: root,
+        hoverClass: "is-root-drop-target",
+        dropEffect: "copy",
+        action: "Crear ventana Canvas",
+      };
+    });
+  }
+
+  isDashboardBackgroundDropEvent(event, root) {
+    const target = event?.target instanceof Element ? event.target : null;
+    if (!target || !(root instanceof HTMLElement) || !root.contains(target)) {
+      return false;
+    }
+    // El receptor general solo pertenece al fondo libre del tablero. Los paneles
+    // (Canvas, notas, navegador, galeria, etc.) administran sus propios drops.
+    if (target.closest(".cozy-nest-panel-slot, .cozy-nest-vault-explorer, .cozy-nest-header, .cozy-nest-edit-chip")) {
+      return false;
+    }
+    return target === root || Boolean(target.closest(".cozy-nest-board"));
+  }
+
   attachBoardBackgroundInteraction(root) {
-    this.attachDropZone(root, async (files, event) => {
+    this.attachNativeCanvasDropBridge(root);
+    this.boardRootDropController = this.attachDropZone(root, async (files, event) => {
       const descriptor = this.getExternalBoardDropDescriptor(files);
       if (!descriptor) {
-        new Notice("Arrastra una nota (.md) o imagen para crear una ventana, o una carpeta para galeria.");
+        new Notice("Arrastra una nota, una vista de TaskNotes, una base de Notion, una imagen o una carpeta.");
+        return;
+      }
+
+      if (descriptor.kind === "integration") {
+        const hint = this.pendingExternalDropHint
+          || this.resolveAdaptiveGridDropHint(event, descriptor.sizeHint)?.hint
+          || this.computeGridDropHint(event, descriptor.sizeHint);
+        const created = await this.plugin.addPanel(
+          descriptor.panelType,
+          "center",
+          hint,
+          { filePath: descriptor.filePath || "" },
+        );
+        if (created) {
+          const label = descriptor.panelType === "tasknotes" ? "TaskNotes" : "Notion Bases";
+          new Notice(`Ventana creada: ${descriptor.entry?.basename || label}`);
+        }
         return;
       }
 
@@ -5102,6 +7677,22 @@ class NestBoardView extends ItemView {
           || this.resolveAdaptiveGridDropHint(event, descriptor.sizeHint)?.hint
           || this.computeGridDropHint(event, descriptor.sizeHint);
         const created = await this.plugin.addPanelWithFile(descriptor.entry.path, "center", hint);
+        if (created) {
+          new Notice(`Ventana creada: ${descriptor.entry.basename || descriptor.entry.name || descriptor.entry.path}`);
+        }
+        return;
+      }
+
+      if (descriptor.kind === "canvas") {
+        const hint = this.pendingExternalDropHint
+          || this.resolveAdaptiveGridDropHint(event, descriptor.sizeHint)?.hint
+          || this.computeGridDropHint(event, descriptor.sizeHint);
+        const created = await this.plugin.addPanel(
+          descriptor.panelType,
+          "center",
+          hint,
+          { items: [{ kind: "file", path: descriptor.entry.path }] },
+        );
         if (created) {
           new Notice(`Ventana creada: ${descriptor.entry.basename || descriptor.entry.name || descriptor.entry.path}`);
         }
@@ -5134,11 +7725,30 @@ class NestBoardView extends ItemView {
         }
       }
     }, {
-      shouldHandle: (event) => !this.isPanelReorderDrag(event.dataTransfer) && !this.isNotebookReorderDrag(event.dataTransfer),
+      shouldHandle: (event) => (
+        this.isDashboardBackgroundDropEvent(event, root)
+        && !event.cozyNestNativeCanvasDropHandled
+        && !this.isPanelReorderDrag(event.dataTransfer)
+        && !this.isNotebookReorderDrag(event.dataTransfer)
+      ),
       hoverClass: "is-root-drop-target",
-      resolveEntries: (dataTransfer) => this.plugin.resolveDroppedVaultEntries(dataTransfer),
+      resetOnReject: true,
+      resolveEntries: (dataTransfer) => {
+        const integrationType = dataTransfer?.getData?.(INTEGRATION_DRAG_TYPE) || this.draggedIntegrationType;
+        if (["tasknotes", "notion_bases"].includes(integrationType)) {
+          return [{ kind: "integration", integrationType }];
+        }
+        return this.plugin.resolveDroppedEntriesWithWebImages(dataTransfer);
+      },
       onDragOver: (event) => {
-        const entries = this.plugin.resolveDroppedVaultEntries(event.dataTransfer);
+        const integrationType = event.dataTransfer?.getData?.(INTEGRATION_DRAG_TYPE) || this.draggedIntegrationType;
+        if (this.externalDropPreviewTransfer !== event.dataTransfer) {
+          this.externalDropPreviewTransfer = event.dataTransfer;
+          this.externalDropPreviewEntries = ["tasknotes", "notion_bases"].includes(integrationType)
+            ? [{ kind: "integration", integrationType }]
+            : this.plugin.resolveDroppedEntriesPreview(event.dataTransfer);
+        }
+        const entries = this.externalDropPreviewEntries;
         this.updateExternalDropPreview(event, entries);
       },
       onAutoScroll: ({ clientX, clientY }) => {
@@ -5147,6 +7757,7 @@ class NestBoardView extends ItemView {
         }
       },
       onReset: () => this.clearExternalDropPreview(),
+      emptyNotice: "No pude descargar esa imagen. Prueba arrastrando la imagen directamente, no el enlace de la pagina.",
     });
 
     if (!this.plugin.getBoardBackgroundUrl()) {
@@ -5433,12 +8044,9 @@ class NestBoardView extends ItemView {
     copy.createEl("span", { text: this.plugin.getNotebookDisplayPath(notebook.folder) });
 
     const actions = header.createDiv({ cls: "cozy-nest-notebook-detail-actions" });
-    this.createInlineButton(actions, "Nueva nota", async () => {
-      await this.plugin.createNoteWithPrompt(notebook);
-    }, true);
     this.createInlineButton(actions, "Abrir hub", async () => {
       await this.plugin.openGroupHub(notebook);
-    });
+    }, true);
 
     const search = panel.createEl("input", {
       cls: "cozy-nest-browser-search cozy-nest-notebook-detail-search",
@@ -5481,16 +8089,23 @@ class NestBoardView extends ItemView {
           cls: "cozy-nest-empty-state",
           text: query
             ? "No encontre notas que coincidan con esa busqueda."
-            : "Este cuaderno todavia esta vacio. Puedes crear la primera nota o arrastrarla desde el lateral.",
+            : "Este cuaderno todavia esta vacio. Puedes crear la primera nota desde el Centro de controles o arrastrarla desde el lateral.",
         });
         return;
       }
 
-      visibleFiles.forEach((file, index) => {
+      visibleFiles.forEach((file) => {
         const kind = this.plugin.getNotebookItemKind(file);
         const palette = this.plugin.getNotebookBrowserPalette(kind);
-        const paper = list.createEl("button", { cls: "cozy-nest-paper-note cozy-nest-notebook-file-card" });
-        paper.style.setProperty("--paper-tilt", `${((index % 4) - 1.5) * 0.45}deg`);
+        const paper = list.createEl("button", {
+          cls: "cozy-nest-paper-note cozy-nest-notebook-file-card",
+          attr: {
+            type: "button",
+            title: file.path,
+            "aria-label": `Abrir ${file.basename}`,
+          },
+        });
+        paper.style.setProperty("--paper-tilt", "0deg");
         paper.setAttr("data-kind", kind);
         paper.style.setProperty("--paper-accent", palette.accent);
         paper.style.setProperty("--paper-top", palette.top);
@@ -5529,7 +8144,7 @@ class NestBoardView extends ItemView {
         });
         footer.createEl("span", {
           cls: "cozy-nest-paper-open",
-          text: formatCompactDate(new Date(file.stat.mtime)),
+          text: formatCompactDate(new Date(file.stat.mtime), this.plugin.getLocale()),
         });
       });
     };
@@ -5538,7 +8153,7 @@ class NestBoardView extends ItemView {
     renderFiles();
   }
 
-  renderGroups(parent, notebooks, today, todayJournalExists) {
+  renderGroups(parent, notebooks) {
     const panel = this.createPanel(parent, "Cuadernos", "Arrastra notas para moverlas adentro y arrastra cuadernos para reordenarlos.");
     panel.addClass("cozy-nest-notebooks-panel");
     if (this.notebookEditMode) {
@@ -5554,18 +8169,6 @@ class NestBoardView extends ItemView {
     }
 
     const toolbar = panel.createDiv({ cls: "cozy-nest-notebook-toolbar" });
-    this.createInlineButton(toolbar, "Nuevo grupo", async () => {
-      await this.plugin.createGroupWithPrompt();
-    });
-    this.createInlineButton(toolbar, "Nueva nota", async () => {
-      await this.plugin.createNoteWithPrompt();
-    }, true);
-    this.createInlineButton(toolbar, "Quick note", async () => {
-      await this.plugin.createQuickNote();
-    });
-    this.createInlineButton(toolbar, todayJournalExists ? "Abrir journal de hoy" : "Crear journal de hoy", async () => {
-      await this.plugin.openOrCreateJournal(today);
-    });
     this.createInlineButton(toolbar, this.notebookEditMode ? "Listo" : "Editar", () => {
       this.notebookEditMode = !this.notebookEditMode;
       if (!this.notebookEditMode) {
@@ -5593,7 +8196,7 @@ class NestBoardView extends ItemView {
     if (!notebooks.length) {
       panel.createEl("p", {
         cls: "cozy-nest-empty-state",
-        text: "Todavia no veo grupos. Crea una carpeta o usa Nuevo grupo y el cuaderno aparece solo.",
+        text: "Todavia no veo grupos. Crea una carpeta o usa Nuevo grupo desde el Centro de controles.",
       });
       return panel;
     }
@@ -5624,8 +8227,12 @@ class NestBoardView extends ItemView {
         return values.every((value) => value === values[0]) ? values[0] : "";
       };
       const isStardewCozyBooks = this.plugin.settings.themePackId === "stardew-valley-cozy";
+      const themeNotebookStyles = NOTEBOOK_ART_THEME_STYLES[this.plugin.settings.themePackId] || [];
+      const hasLockedThemeNotebookIdentity = themeNotebookStyles.length === 1;
       const sharedVariantValue = getSharedNotebookStyleValue("variant");
-      const effectiveVariantValue = sharedVariantValue || getThemeNotebookStyleVariant(this.plugin.settings.themePackId);
+      const effectiveVariantValue = hasLockedThemeNotebookIdentity
+        ? themeNotebookStyles[0]
+        : sharedVariantValue || getThemeNotebookStyleVariant(this.plugin.settings.themePackId);
       const applyNotebookStyleUpdates = async (updates) => {
         const targets = this.getSelectedNotebookFolders();
         if (!targets.length) {
@@ -5635,27 +8242,29 @@ class NestBoardView extends ItemView {
         await this.plugin.updateNotebookStyles(targets, updates);
       };
       let colorInput = null;
-      const variantSelect = editToolbar.createEl("select", {
-        cls: "cozy-nest-link-select cozy-nest-notebook-variant-select",
-      });
-      variantSelect.setAttr("aria-label", "Elegir estilo de tapa");
-      const followThemeOption = variantSelect.createEl("option", { text: "Seguir tema" });
-      followThemeOption.value = "";
-      NOTEBOOK_STYLE_VARIANTS.forEach((variant) => {
-        const option = variantSelect.createEl("option", {
-          text: variant.label,
+      if (!hasLockedThemeNotebookIdentity) {
+        const variantSelect = editToolbar.createEl("select", {
+          cls: "cozy-nest-link-select cozy-nest-notebook-variant-select",
         });
-        option.value = variant.id;
-      });
-      variantSelect.value = sharedVariantValue;
-      variantSelect.addEventListener("change", () => {
-        const nextVariant = variantSelect?.value || "";
-        const nextUpdates = { variant: nextVariant };
-        if (isStardewCozyBooks && nextVariant && nextVariant !== "field") {
-          nextUpdates.book = "";
-        }
-        void applyNotebookStyleUpdates(nextUpdates);
-      });
+        variantSelect.setAttr("aria-label", "Elegir estilo de tapa");
+        const followThemeOption = variantSelect.createEl("option", { text: "Seguir tema" });
+        followThemeOption.value = "";
+        NOTEBOOK_STYLE_VARIANTS.forEach((variant) => {
+          const option = variantSelect.createEl("option", {
+            text: variant.label,
+          });
+          option.value = variant.id;
+        });
+        variantSelect.value = sharedVariantValue;
+        variantSelect.addEventListener("change", () => {
+          const nextVariant = variantSelect?.value || "";
+          const nextUpdates = { variant: nextVariant };
+          if (isStardewCozyBooks && nextVariant && nextVariant !== "field") {
+            nextUpdates.book = "";
+          }
+          void applyNotebookStyleUpdates(nextUpdates);
+        });
+      }
       if (isStardewCozyBooks && (!effectiveVariantValue || effectiveVariantValue === "field")) {
         const bookPicker = editToolbar.createDiv({ cls: "cozy-nest-stardew-book-picker" });
         bookPicker.createSpan({ cls: "cozy-nest-stardew-book-picker-label", text: "Tapa" });
@@ -5824,6 +8433,7 @@ class NestBoardView extends ItemView {
       text: "Arrastra un libro aqui para crear otro estante.",
     });
     this.attachNotebookNewShelfDrop(newShelfZone, shelves.length - 1);
+    this.fitNotebookShelves(panel);
     return panel;
   }
 
@@ -5833,16 +8443,18 @@ class NestBoardView extends ItemView {
     const toolbar = panel.createDiv({ cls: "cozy-nest-calendar-toolbar" });
     this.createInlineButton(toolbar, "◀", () => {
       this.currentMonth = shiftMonth(this.currentMonth, -1);
-      this.render();
+      const calendarPanel = this.plugin.settings.panelLayout.find((item) => item.type === "calendar");
+      if (calendarPanel) this.refreshPanelInstance(calendarPanel.id);
     });
-    toolbar.createEl("div", { cls: "cozy-nest-calendar-title", text: formatMonthLabel(this.currentMonth) });
+    toolbar.createEl("div", { cls: "cozy-nest-calendar-title", text: formatMonthLabel(this.currentMonth, this.plugin.getLocale()) });
     this.createInlineButton(toolbar, "▶", () => {
       this.currentMonth = shiftMonth(this.currentMonth, 1);
-      this.render();
+      const calendarPanel = this.plugin.settings.panelLayout.find((item) => item.type === "calendar");
+      if (calendarPanel) this.refreshPanelInstance(calendarPanel.id);
     });
 
     const weekHeader = panel.createDiv({ cls: "cozy-nest-calendar-head" });
-    getWeekHeaders(this.plugin.settings.calendarStartsMonday).forEach((label) => {
+    getWeekHeaders(this.plugin.settings.calendarStartsMonday, this.plugin.getLocale()).forEach((label) => {
       weekHeader.createEl("span", { cls: "cozy-nest-weekday", text: label });
     });
 
@@ -5883,21 +8495,11 @@ class NestBoardView extends ItemView {
     }
 
     const list = panel.createDiv({ cls: "cozy-nest-sticky-grid" });
-    const stickyTones = [
-      ["#f3df7d", "#ecd36a"],
-      ["#f1c6cf", "#e6b2bd"],
-      ["#beddb0", "#a9cf97"],
-      ["#c8d8f2", "#b5c8e9"],
-      ["#f3d1a8", "#e7bf93"],
-    ];
-
     files.forEach((file, index) => {
       const item = list.createEl("button", { cls: "cozy-nest-sticky-note" });
       this.applyStardewStickyNoteAsset(item);
-      const [toneA, toneB] = stickyTones[index % stickyTones.length];
+      item.addClass(`is-tone-${(index % 5) + 1}`);
       item.style.setProperty("--sticky-tilt", `${((index % 4) - 1.5) * 1.6}deg`);
-      item.style.setProperty("--sticky-note-top", toneA);
-      item.style.setProperty("--sticky-note-bottom", toneB);
       item.addEventListener("click", async () => {
         await this.plugin.openFile(file);
       });
@@ -5909,40 +8511,59 @@ class NestBoardView extends ItemView {
       title.createEl("strong", { cls: "cozy-nest-sticky-title", text: file.basename });
       item.createEl("span", {
         cls: "cozy-nest-sticky-date",
-        text: formatCompactDate(new Date(file.stat.mtime)),
+        text: formatCompactDate(new Date(file.stat.mtime), this.plugin.getLocale()),
       });
     });
     return panel;
   }
 
   renderRecentNotesPanel(parent, panelItem, notebooks) {
-    const files = this.plugin.getRecentFiles(10, notebooks);
-    const panel = this.createPanel(parent, "Notas recientes");
+    const viewMode = normalizeRecentPanelMode(panelItem.viewMode, "recent");
+    const files = viewMode === "favorites"
+      ? this.plugin.getPinnedNoteFiles().slice(0, 10)
+      : this.plugin.getRecentFiles(10, notebooks);
+    const panel = this.createPanel(parent, "Notas");
+    panel.addClass("cozy-nest-recent-notes-panel");
+
+    const heading = panel.querySelector(".cozy-nest-panel-heading");
+    const modeToggle = (heading || panel).createDiv({
+      cls: "cozy-nest-recent-mode-toggle",
+      attr: { role: "tablist", "aria-label": "Vista de notas" },
+    });
+    RECENT_PANEL_MODES.forEach((mode) => {
+      const button = modeToggle.createEl("button", {
+        cls: `cozy-nest-recent-mode-button${viewMode === mode.id ? " is-active" : ""}`,
+        text: mode.label,
+        attr: {
+          type: "button",
+          role: "tab",
+          "aria-selected": viewMode === mode.id ? "true" : "false",
+        },
+      });
+      button.addEventListener("click", () => {
+        if (viewMode !== mode.id) {
+          void this.plugin.updatePanel(panelItem.id, { viewMode: mode.id }, { usePushDown: false });
+        }
+      });
+    });
 
     if (!files.length) {
       panel.createEl("p", {
         cls: "cozy-nest-empty-state",
-        text: "Todavia no encontre notas en las carpetas configuradas.",
+        text: viewMode === "favorites"
+          ? "Todavia no hay notas favoritas. Agregalas desde el menu del panel o desde Notas fijas."
+          : "Todavia no encontre notas en las carpetas configuradas.",
       });
       return panel;
     }
 
     const list = panel.createDiv({ cls: "cozy-nest-sticky-grid" });
-    const stickyTones = [
-      ["#f3df7d", "#ecd36a"],
-      ["#f1c6cf", "#e6b2bd"],
-      ["#beddb0", "#a9cf97"],
-      ["#c8d8f2", "#b5c8e9"],
-      ["#f3d1a8", "#e7bf93"],
-    ];
-
     files.forEach((file, index) => {
       const item = list.createEl("button", { cls: "cozy-nest-sticky-note" });
+      item.toggleClass("is-favorite", viewMode === "favorites");
       this.applyStardewStickyNoteAsset(item);
-      const [toneA, toneB] = stickyTones[index % stickyTones.length];
+      item.addClass(`is-tone-${(index % 5) + 1}`);
       item.style.setProperty("--sticky-tilt", `${((index % 4) - 1.5) * 1.6}deg`);
-      item.style.setProperty("--sticky-note-top", toneA);
-      item.style.setProperty("--sticky-note-bottom", toneB);
       item.addEventListener("click", async () => {
         await this.plugin.openFile(file);
       });
@@ -5954,7 +8575,7 @@ class NestBoardView extends ItemView {
       title.createEl("strong", { cls: "cozy-nest-sticky-title", text: file.basename });
       item.createEl("span", {
         cls: "cozy-nest-sticky-date",
-        text: formatCompactDate(new Date(file.stat.mtime)),
+        text: formatCompactDate(new Date(file.stat.mtime), this.plugin.getLocale()),
       });
     });
     return panel;
@@ -6147,6 +8768,247 @@ class NestBoardView extends ItemView {
     return panel;
   }
 
+  renderBrowserPanel(parent, panelItem) {
+    const panel = this.createPanel(
+      parent,
+      sanitizeTitle(panelItem.title, "Navegador"),
+      "Navega por internet desde una ventana del dashboard.",
+    );
+    panel.addClass("cozy-nest-web-browser-panel");
+
+    const toolbar = panel.createDiv({ cls: "cozy-nest-web-browser-toolbar" });
+    const reloadButton = this.createInlineButton(toolbar, "Recargar", () => {});
+    reloadButton.addClass("cozy-nest-web-browser-reload");
+
+    const addressForm = toolbar.createEl("form", { cls: "cozy-nest-web-browser-address" });
+    const addressInput = addressForm.createEl("input", {
+      cls: "cozy-nest-web-browser-input",
+      attr: {
+        type: "text",
+        inputmode: "url",
+        autocomplete: "url",
+        spellcheck: "false",
+        placeholder: "Escribe una direccion, por ejemplo obsidian.md",
+        "aria-label": "Direccion web",
+      },
+    });
+    const goButton = this.createInlineButton(addressForm, "Ir", () => {} , true);
+    goButton.setAttr("type", "submit");
+
+    const imagesButton = this.createInlineButton(toolbar, "Imágenes", () => {});
+    imagesButton.addClass("cozy-nest-web-browser-images");
+    imagesButton.setAttr("title", this.plugin.t("Ver imágenes de la página"));
+
+    const sessionButton = this.createInlineButton(toolbar, "Abrir grande", async () => {
+      const url = normalizeBrowserUrl(addressInput.value);
+      if (!url) {
+        new Notice(this.plugin.t("La direccion no es valida. Usa una pagina http o https."));
+        return;
+      }
+      await this.openNativeWebViewerTab(url);
+    });
+    sessionButton.addClass("cozy-nest-web-browser-session");
+    sessionButton.setAttr("title", this.plugin.t("Abrir el navegador en una pestaña grande"));
+
+    const externalButton = this.createInlineButton(toolbar, "Externo", () => {
+      const url = normalizeBrowserUrl(addressInput.value);
+      if (!url) {
+        new Notice(this.plugin.t("La direccion no es valida. Usa una pagina http o https."));
+        return;
+      }
+      window.open(url, "_external", "noopener,noreferrer");
+    });
+    externalButton.addClass("cozy-nest-web-browser-open");
+    externalButton.setAttr("title", this.plugin.t("Abrir en el navegador externo"));
+
+    panel.createEl("p", {
+      cls: "cozy-nest-web-browser-hint",
+      text: this.plugin.t("La sesion se guarda en Obsidian. Si Google bloquea el acceso, usa el correo y la contraseña propios del sitio."),
+    });
+    panel.createEl("p", {
+      cls: "cozy-nest-web-browser-hint is-drag-hint",
+      text: this.plugin.t("Puedes arrastrar imagenes desde el navegador al dashboard, a una ventana libre, a una nota o al Canvas mural."),
+    });
+    const imageTray = panel.createDiv({ cls: "cozy-nest-web-browser-image-tray is-hidden" });
+    const host = panel.createDiv({ cls: "cozy-nest-web-browser-host" });
+    let mountedLeaf = null;
+    let mountRequest = 0;
+
+    const releaseMountedLeaf = () => {
+      if (mountedLeaf) {
+        this.releaseBrowserSession(panelItem.id);
+        mountedLeaf = null;
+      }
+    };
+
+    const hideImageTray = () => {
+      imageTray.empty();
+      imageTray.addClass("is-hidden");
+    };
+
+    const showPageImages = async () => {
+      if (!mountedLeaf) {
+        return;
+      }
+      imagesButton.disabled = true;
+      try {
+        const images = await this.collectVisibleWebViewerImages(mountedLeaf);
+        imageTray.empty();
+        imageTray.removeClass("is-hidden");
+        const heading = imageTray.createDiv({ cls: "cozy-nest-web-browser-image-tray-heading" });
+        heading.createEl("strong", { text: this.plugin.t("Imágenes de esta página") });
+        heading.createEl("span", { text: this.plugin.t("Arrastra una miniatura a otra ventana, o haz click para agregarla al dashboard.") });
+        if (!images.length) {
+          imageTray.createEl("p", {
+            cls: "cozy-nest-empty-state",
+            text: this.plugin.t("No encontré imágenes grandes visibles en esta página."),
+          });
+          return;
+        }
+        const strip = imageTray.createDiv({ cls: "cozy-nest-web-browser-image-strip" });
+        images.forEach((item) => {
+          const card = strip.createDiv({ cls: "cozy-nest-web-browser-image-card" });
+          card.setAttr("draggable", "true");
+          card.setAttr("title", item.alt || this.plugin.t("Arrastra una miniatura a otra ventana, o haz click para agregarla al dashboard."));
+          const image = card.createEl("img", {
+            attr: { src: item.src, alt: item.alt || "", draggable: "false", loading: "lazy" },
+          });
+          card.addEventListener("dragstart", (event) => {
+            if (!event.dataTransfer) return;
+            event.dataTransfer.effectAllowed = "copy";
+            event.dataTransfer.setData("text/uri-list", item.src);
+            event.dataTransfer.setData("text/plain", item.src);
+            event.dataTransfer.setData("text/html", `<img src="${String(item.src).replace(/"/gu, "&quot;")}">`);
+            try { event.dataTransfer.setDragImage(image, Math.round(image.clientWidth / 2), Math.round(image.clientHeight / 2)); } catch (_) {}
+            card.addClass("is-dragging");
+          });
+          card.addEventListener("dragend", () => card.removeClass("is-dragging"));
+          card.addEventListener("click", async () => {
+            if (card.hasClass("is-importing")) return;
+            card.addClass("is-importing");
+            try {
+              const imported = await this.plugin.importWebImageUrl(item.src);
+              if (!this.plugin.isSupportedImageFile(imported)) {
+                new Notice(this.plugin.t("No pude descargar esa imagen."));
+                return;
+              }
+              const created = await this.plugin.addPanelWithImage(imported.path, "center");
+              if (created) {
+                new Notice(this.plugin.t("Imagen agregada al dashboard."));
+              }
+            } finally {
+              card.removeClass("is-importing");
+            }
+          });
+        });
+      } catch (error) {
+        console.warn("[cozy-nest] No se pudieron leer las imagenes visibles del navegador.", error);
+        new Notice(this.plugin.t("No pude leer las imágenes de esta página."));
+      } finally {
+        imagesButton.disabled = false;
+      }
+    };
+    imagesButton.addEventListener("click", () => { void showPageImages(); });
+
+    const showStart = () => {
+      mountRequest += 1;
+      releaseMountedLeaf();
+      host.empty();
+      host.createDiv({
+        cls: "cozy-nest-web-browser-start",
+        text: this.plugin.t("Escribe una direccion arriba para comenzar."),
+      });
+      reloadButton.disabled = true;
+      imagesButton.disabled = true;
+      sessionButton.disabled = true;
+      externalButton.disabled = true;
+    };
+
+    const mountPage = async (url, options = {}) => {
+      const normalizedUrl = normalizeBrowserUrl(url);
+      if (!normalizedUrl) {
+        showStart();
+        return;
+      }
+      const requestId = ++mountRequest;
+      addressInput.value = normalizedUrl;
+      hideImageTray();
+      if (options?.reuseSession === false) {
+        releaseMountedLeaf();
+      }
+      host.empty();
+      host.setAttr("aria-busy", "true");
+      host.createDiv({
+        cls: "cozy-nest-web-browser-start is-loading",
+        text: this.plugin.t("Cargando navegador..."),
+      });
+      const leaf = await this.mountNativeWebViewer(host, normalizedUrl, {
+        panelId: panelItem.id,
+        reuseSession: options?.reuseSession !== false,
+      });
+      if (requestId !== mountRequest) {
+        this.releaseEmbeddedLeaf(leaf);
+        return;
+      }
+      host.setAttr("aria-busy", "false");
+      if (leaf) {
+        mountedLeaf = leaf;
+        const session = this.bindBrowserSession(panelItem.id, leaf, (nextUrl) => {
+          if (document.activeElement !== addressInput) {
+            addressInput.value = nextUrl;
+          }
+        });
+        const currentUrl = session?.currentUrl || this.getWebViewerCurrentUrl(leaf, normalizedUrl);
+        if (currentUrl) addressInput.value = currentUrl;
+        host.querySelector(".cozy-nest-web-browser-start.is-loading")?.remove();
+      } else {
+        host.empty();
+        host.createEl("p", {
+          cls: "cozy-nest-empty-state",
+          text: this.plugin.t("No pude abrir el visor web de Obsidian. Activa Web viewer en Ajustes > Plugins principales."),
+        });
+      }
+      reloadButton.disabled = false;
+      imagesButton.disabled = !leaf;
+      sessionButton.disabled = false;
+      externalButton.disabled = false;
+    };
+
+    reloadButton.addEventListener("click", () => {
+      const webview = this.getNativeWebViewElement(mountedLeaf);
+      if (webview && typeof webview.reload === "function") {
+        try { webview.reload(); } catch (_) {}
+        return;
+      }
+      const url = normalizeBrowserUrl(addressInput.value);
+      if (url) {
+        void mountPage(url, { reuseSession: false });
+      }
+    });
+
+    addressForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const url = normalizeBrowserUrl(addressInput.value);
+      if (!url) {
+        new Notice(this.plugin.t("La direccion no es valida. Usa una pagina http o https."));
+        addressInput.focus();
+        return;
+      }
+      const currentUrl = this.getWebViewerCurrentUrl(mountedLeaf, "");
+      await mountPage(url, { reuseSession: currentUrl === url });
+      await this.plugin.savePanelWebUrl(panelItem.id, url);
+    });
+
+    const initialUrl = normalizeBrowserUrl(panelItem.webUrl);
+    addressInput.value = initialUrl;
+    if (initialUrl) {
+      void mountPage(initialUrl, { reuseSession: true });
+    } else {
+      showStart();
+    }
+    return panel;
+  }
+
   renderCollectionPanel(parent, panelItem) {
     const title = sanitizeTitle(panelItem.title, "Ventana libre");
     const panel = this.createPanel(
@@ -6159,7 +9021,8 @@ class NestBoardView extends ItemView {
       await this.plugin.addItemsToPanel(panelItem.id, entries);
     }, {
       shouldHandle: (event) => !this.isPanelReorderDrag(event.dataTransfer) && !this.isNotebookReorderDrag(event.dataTransfer),
-      resolveEntries: (dataTransfer) => this.plugin.resolveDroppedVaultEntries(dataTransfer),
+      resolveEntries: (dataTransfer) => this.plugin.resolveDroppedEntriesWithWebImages(dataTransfer),
+      emptyNotice: "No pude descargar esa imagen. Prueba arrastrando la imagen directamente, no el enlace de la pagina.",
     });
 
     const resolvedItems = (panelItem.items || [])
@@ -6254,7 +9117,7 @@ class NestBoardView extends ItemView {
     });
     badges.createEl("span", {
       cls: "cozy-nest-panel-entry-badge",
-      text: formatCompactDate(new Date(file.stat.mtime)),
+      text: formatCompactDate(new Date(file.stat.mtime), this.plugin.getLocale()),
     });
 
     const actions = top.createDiv({ cls: "cozy-nest-link-controls" });
@@ -6344,82 +9207,133 @@ class NestBoardView extends ItemView {
     const panel = this.createPanel(
       parent,
       title,
-      "Arrastra uno o varios archivos .canvas del vault para usarlos como piezas del tablero de pared.",
+      "Arrastra archivos .canvas o imagenes para usarlos como piezas del mural. Si sueltas una imagen sobre un Canvas, se agrega dentro de ese archivo.",
     );
     panel.addClass("cozy-nest-canvas-board-panel");
-    this.attachDropZone(panel, async (entries) => {
+    this.attachDropZone(panel, async (entries, event) => {
+      const imageFile = entries.find((entry) => this.plugin.isSupportedImageFile(entry));
+      if (imageFile) {
+        const targetCard = event.target instanceof Element
+          ? event.target.closest(".cozy-nest-canvas-card[data-canvas-path]")
+          : null;
+        const existingCanvasFiles = (panelItem.items || [])
+          .map((item) => this.plugin.app.vault.getAbstractFileByPath(item.path))
+          .filter((entry) => entry instanceof TFile && entry.extension === "canvas");
+        const targetPath = targetCard?.getAttribute("data-canvas-path")
+          || (existingCanvasFiles.length === 1 ? existingCanvasFiles[0].path : "");
+        const targetCanvas = targetPath ? this.plugin.app.vault.getAbstractFileByPath(targetPath) : null;
+        if (targetCanvas instanceof TFile && targetCanvas.extension === "canvas") {
+          const nativeHost = targetCard?.querySelector?.(".cozy-nest-canvas-native-host") || null;
+          const canvasLeaf = this.embeddedLeaves?.find((leaf) => (
+            leaf?.view?.file?.path === targetCanvas.path
+            && (!nativeHost || nativeHost.contains(leaf.containerEl))
+          ));
+          const liveCanvas = canvasLeaf?.view?.canvas || null;
+          let canvasPosition = null;
+          if (liveCanvas && typeof liveCanvas.posFromEvt === "function") {
+            try { canvasPosition = liveCanvas.posFromEvt(event); } catch (_) {}
+          }
+          await this.plugin.addImageToCanvasFile(targetCanvas, imageFile, {
+            liveCanvas,
+            canvasPosition,
+          });
+          return;
+        }
+      }
       await this.plugin.addItemsToPanel(panelItem.id, entries);
     }, {
-      shouldHandle: (event) => !this.isPanelReorderDrag(event.dataTransfer) && !this.isNotebookReorderDrag(event.dataTransfer),
-      resolveEntries: (dataTransfer) => this.plugin.resolveDroppedVaultEntries(dataTransfer),
+      shouldHandle: (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        // Todo drop dentro del Canvas nativo queda en manos del propio Canvas o
+        // del puente global de imagenes. El panel exterior nunca debe repetirlo.
+        const nativeCanvasIsHandling = Boolean(target?.closest?.(".cozy-nest-canvas-native-host"));
+        return !nativeCanvasIsHandling
+          && !this.isPanelReorderDrag(event.dataTransfer)
+          && !this.isNotebookReorderDrag(event.dataTransfer);
+      },
+      resolveEntries: (dataTransfer) => this.plugin.resolveDroppedEntriesWithWebImages(dataTransfer),
+      emptyNotice: "No pude descargar esa imagen. Prueba arrastrando la imagen directamente, no el enlace de la pagina.",
     });
 
-    const toolbar = panel.createDiv({ cls: "cozy-nest-links-toolbar" });
-    this.createInlineButton(toolbar, "Canvas activo", async () => {
-      await this.plugin.addActiveFileToPanel(panelItem.id);
-    });
-    this.createInlineButton(toolbar, "Renombrar", async () => {
-      const nextTitle = window.prompt("Nombre del mural", title);
-      if (nextTitle === null) {
-        return;
-      }
-      await this.plugin.updatePanel(panelItem.id, { title: nextTitle });
-    }, true);
-
-    const canvasItems = (panelItem.items || [])
+    const boardItems = (panelItem.items || [])
       .map((item) => {
         const entry = this.plugin.app.vault.getAbstractFileByPath(item.path);
-        return entry instanceof TFile && entry.extension === "canvas" ? { ...item, entry } : null;
+        return entry instanceof TFile && (entry.extension === "canvas" || this.plugin.isSupportedImageFile(entry))
+          ? { ...item, entry }
+          : null;
       })
       .filter(Boolean);
+    const isCanvasFocusMode = boardItems.length === 1 && boardItems[0].entry.extension === "canvas";
+    panel.toggleClass("is-canvas-focus-mode", isCanvasFocusMode);
 
-    if (!canvasItems.length) {
+    if (!boardItems.length) {
       panel.createEl("p", {
         cls: "cozy-nest-empty-state",
-        text: "Este mural esta vacio. Arrastra un canvas desde el lateral o usa Canvas activo.",
+        text: "Este mural esta vacio. Arrastra un Canvas o una imagen, o usa Canvas activo.",
       });
       return panel;
     }
 
+    if (!isCanvasFocusMode) {
+      const toolbar = panel.createDiv({ cls: "cozy-nest-links-toolbar" });
+      this.createInlineButton(toolbar, "Canvas activo", async () => {
+        await this.plugin.addActiveFileToPanel(panelItem.id);
+      });
+      this.createInlineButton(toolbar, "Renombrar", async () => {
+        const nextTitle = window.prompt("Nombre del mural", title);
+        if (nextTitle === null) {
+          return;
+        }
+        await this.plugin.updatePanel(panelItem.id, { title: nextTitle });
+      }, true);
+    }
+
     const list = panel.createDiv({ cls: "cozy-nest-canvas-board-list" });
-    if (canvasItems.length === 1) {
+    if (boardItems.length === 1) {
       list.addClass("is-single");
     }
-    canvasItems.forEach((item) => {
-      this.renderCanvasBoardCard(list, panelItem, item, item.entry, canvasItems.length === 1);
+    boardItems.forEach((item) => {
+      if (this.plugin.isSupportedImageFile(item.entry)) {
+        this.renderCanvasBoardImageCard(list, panelItem, item, item.entry, boardItems.length === 1);
+      } else {
+        this.renderCanvasBoardCard(list, panelItem, item, item.entry, boardItems.length === 1);
+      }
     });
     return panel;
   }
 
   renderCanvasBoardCard(parent, panelItem, item, file, isSingle = false) {
     const card = parent.createDiv({ cls: "cozy-nest-canvas-card" });
+    card.setAttr("data-canvas-path", file.path);
     if (isSingle) {
-      card.addClass("is-single");
+      card.addClass("is-single", "is-focus-mode");
     }
 
-    const top = card.createDiv({ cls: "cozy-nest-panel-entry-top" });
-    const meta = top.createDiv({ cls: "cozy-nest-panel-entry-meta" });
-    meta.createEl("strong", { text: file.basename });
-    meta.createEl("span", {
-      cls: "cozy-nest-panel-entry-path",
-      text: file.path,
-    });
+    if (!isSingle) {
+      const top = card.createDiv({ cls: "cozy-nest-panel-entry-top" });
+      const meta = top.createDiv({ cls: "cozy-nest-panel-entry-meta" });
+      meta.createEl("strong", { text: file.basename });
+      meta.createEl("span", {
+        cls: "cozy-nest-panel-entry-path",
+        text: file.path,
+      });
 
-    const badges = meta.createDiv({ cls: "cozy-nest-panel-entry-badges" });
-    badges.createEl("span", {
-      cls: "cozy-nest-panel-entry-badge",
-      text: "Canvas",
-    });
-    badges.createEl("span", {
-      cls: "cozy-nest-panel-entry-badge",
-      text: formatCompactDate(new Date(file.stat.mtime)),
-    });
+      const badges = meta.createDiv({ cls: "cozy-nest-panel-entry-badges" });
+      badges.createEl("span", {
+        cls: "cozy-nest-panel-entry-badge",
+        text: "Canvas",
+      });
+      badges.createEl("span", {
+        cls: "cozy-nest-panel-entry-badge",
+        text: formatCompactDate(new Date(file.stat.mtime), this.plugin.getLocale()),
+      });
 
-    const actions = top.createDiv({ cls: "cozy-nest-link-controls" });
-    this.createItemMenu(actions, [
-      { title: "Abrir", icon: "layout-dashboard", onClick: async () => await this.plugin.openFile(file) },
-      { title: "Quitar", icon: "trash-2", onClick: async () => await this.plugin.removePanelItem(panelItem.id, item.id) },
-    ]);
+      const actions = top.createDiv({ cls: "cozy-nest-link-controls" });
+      this.createItemMenu(actions, [
+        { title: "Abrir", icon: "layout-dashboard", onClick: async () => await this.plugin.openFile(file) },
+        { title: "Quitar", icon: "trash-2", onClick: async () => await this.plugin.removePanelItem(panelItem.id, item.id) },
+      ]);
+    }
 
     const preview = card.createDiv({ cls: "cozy-nest-canvas-preview" });
     preview.createEl("p", {
@@ -6434,6 +9348,30 @@ class NestBoardView extends ItemView {
     void this.renderCanvasBoardPreview(file, preview, summary, isSingle);
   }
 
+  renderCanvasBoardImageCard(parent, panelItem, item, file, isSingle = false) {
+    const card = parent.createDiv({ cls: "cozy-nest-canvas-card is-image-piece" });
+    if (isSingle) {
+      card.addClass("is-single");
+    }
+    const top = card.createDiv({ cls: "cozy-nest-panel-entry-top" });
+    const meta = top.createDiv({ cls: "cozy-nest-panel-entry-meta" });
+    meta.createEl("strong", { text: file.basename });
+    meta.createEl("span", { cls: "cozy-nest-panel-entry-path", text: file.path });
+    const badges = meta.createDiv({ cls: "cozy-nest-panel-entry-badges" });
+    badges.createEl("span", { cls: "cozy-nest-panel-entry-badge", text: "Imagen" });
+    const actions = top.createDiv({ cls: "cozy-nest-link-controls" });
+    this.createItemMenu(actions, [
+      { title: "Abrir", icon: "image", onClick: async () => await this.plugin.openFile(file) },
+      { title: "Quitar", icon: "trash-2", onClick: async () => await this.plugin.removePanelItem(panelItem.id, item.id) },
+    ]);
+    const preview = card.createDiv({ cls: "cozy-nest-canvas-preview is-image-piece" });
+    const image = preview.createEl("img", {
+      cls: "cozy-nest-canvas-board-image",
+      attr: { src: this.app.vault.getResourcePath(file), alt: file.basename, loading: "lazy", draggable: "false" },
+    });
+    image.addEventListener("click", () => { void this.plugin.openFile(file); });
+  }
+
   async renderCanvasBoardPreview(file, container, summary, isSingle = false) {
     if (!(file instanceof TFile) || !container.isConnected) {
       return;
@@ -6441,6 +9379,28 @@ class NestBoardView extends ItemView {
 
     container.empty();
     container.toggleClass("is-single", isSingle);
+
+    const nativeHost = container.createDiv({ cls: "cozy-nest-canvas-native-host" });
+    const registeredCanvasType = this.plugin.app?.viewRegistry?.getViewTypeByExtension?.("canvas") || "canvas";
+    const mountedNativeCanvas = await this.mountNativeFileView(nativeHost, file, {
+      leafClass: "cozy-nest-canvas-leaf",
+      viewStates: [
+        { type: registeredCanvasType, state: { file: file.path } },
+        ...(registeredCanvasType === "canvas" ? [] : [{ type: "canvas", state: { file: file.path } }]),
+      ],
+    });
+    if (mountedNativeCanvas && container.isConnected) {
+      const canvasLeaf = this.embeddedLeaves?.find((leaf) => leaf?.containerEl && nativeHost.contains(leaf.containerEl));
+      if (canvasLeaf) {
+        this.bindCanvasImageScaling(nativeHost, canvasLeaf);
+      }
+      container.addClass("is-native-canvas");
+      summary.hide();
+      return;
+    }
+    nativeHost.remove();
+    container.removeClass("is-native-canvas");
+    summary.show();
 
     let snapshot = null;
     try {
@@ -6700,7 +9660,7 @@ class NestBoardView extends ItemView {
     if (type === "file") {
       const entry = this.resolveCanvasBoardEntry(node?.file?.path || node?.file || node?.path, canvasFile);
       if (entry instanceof TFile) {
-        if (this.isSupportedImageFile(entry)) {
+        if (this.plugin.isSupportedImageFile(entry)) {
           return {
             variant: "image",
             title: entry.basename,
@@ -7014,6 +9974,249 @@ class NestBoardView extends ItemView {
     viewport.appendChild(svg);
   }
 
+  getGalleryDraggedImage(dataTransfer) {
+    if (!dataTransfer) {
+      return null;
+    }
+    const directPath = String(
+      dataTransfer.getData(GALLERY_IMAGE_DRAG_TYPE)
+      || this.galleryDraggedImagePath
+      || "",
+    ).trim();
+    if (directPath) {
+      const directFile = this.plugin.app.vault.getAbstractFileByPath(normalizePath(directPath));
+      if (this.plugin.isSupportedImageFile(directFile)) {
+        return directFile;
+      }
+    }
+    return this.plugin.resolveDroppedVaultFiles(dataTransfer)
+      .find((file) => this.plugin.isSupportedImageFile(file)) || null;
+  }
+
+  getEmbeddedEditorForHost(editorHost) {
+    const leaf = this.getEmbeddedLeafForHost(editorHost);
+    return leaf?.view?.editor || null;
+  }
+
+  getEmbeddedLeafForHost(editorHost) {
+    return (this.embeddedLeaves || []).find((candidate) => (
+      candidate?.containerEl instanceof HTMLElement
+      && editorHost.contains(candidate.containerEl)
+    )) || null;
+  }
+
+  getExcalidrawDropPosition(ea, event) {
+    try {
+      const appState = ea?.getExcalidrawAPI?.()?.getAppState?.();
+      const zoom = Math.max(0.01, Number(appState?.zoom?.value || appState?.zoom || 1));
+      const clientX = Number(event?.clientX);
+      const clientY = Number(event?.clientY);
+      const offsetLeft = Number(appState?.offsetLeft || 0);
+      const offsetTop = Number(appState?.offsetTop || 0);
+      const scrollX = Number(appState?.scrollX || 0);
+      const scrollY = Number(appState?.scrollY || 0);
+      if (Number.isFinite(clientX) && Number.isFinite(clientY)) {
+        return {
+          x: (clientX - offsetLeft) / zoom - scrollX,
+          y: (clientY - offsetTop) / zoom - scrollY,
+        };
+      }
+    } catch (_) {}
+    return ea?.getViewCenterPosition?.() || { x: 0, y: 0 };
+  }
+
+  async insertImageIntoExcalidraw(imageFile, editorHost, event) {
+    if (!this.plugin.isSupportedImageFile(imageFile)) {
+      return false;
+    }
+    const leaf = this.getEmbeddedLeafForHost(editorHost);
+    const view = leaf?.view || null;
+    if (!view) {
+      new Notice("Excalidraw todavia esta cargando. Proba soltar la imagen otra vez.");
+      return false;
+    }
+
+    const automate = typeof window !== "undefined" ? window.ExcalidrawAutomate : null;
+    if (automate && typeof automate.getAPI === "function") {
+      let ea = null;
+      try {
+        ea = automate.getAPI(view);
+        if (!ea || typeof ea.addImage !== "function" || typeof ea.addElementsToView !== "function") {
+          throw new Error("Excalidraw Automate API unavailable");
+        }
+        ea.clear?.();
+        if (ea.style) {
+          ea.style.strokeColor = "transparent";
+          ea.style.backgroundColor = "transparent";
+        }
+        const center = this.getExcalidrawDropPosition(ea, event);
+        const elementId = await ea.addImage(0, 0, imageFile);
+        const element = ea.getElement?.(elementId);
+        if (element) {
+          element.x = Number(center.x || 0) - Number(element.width || 0) / 2;
+          element.y = Number(center.y || 0) - Number(element.height || 0) / 2;
+        }
+        await ea.addElementsToView(false, true, false);
+        try { ea.selectElementsInView?.([elementId]); } catch (_) {}
+        try { await view.save?.(false); } catch (_) {}
+        return true;
+      } catch (error) {
+        console.warn("[cozy-nest] No se pudo insertar la imagen con Excalidraw Automate.", error);
+      } finally {
+        try { ea?.destroy?.(); } catch (_) {}
+      }
+    }
+
+    try {
+      if (typeof view.addImageWithURL === "function") {
+        await view.addImageWithURL(this.plugin.app.vault.getResourcePath(imageFile));
+        return true;
+      }
+    } catch (error) {
+      console.warn("[cozy-nest] No se pudo insertar la imagen con la vista Excalidraw.", error);
+    }
+    new Notice("No pude agregar la imagen a Excalidraw.");
+    return false;
+  }
+
+  getEditorDropPosition(editor, event) {
+    try {
+      if (typeof editor?.posAtMouse === "function") {
+        const position = editor.posAtMouse(event);
+        if (position && Number.isFinite(Number(position.line)) && Number.isFinite(Number(position.ch))) {
+          return position;
+        }
+      }
+    } catch (_) {}
+
+    try {
+      const editorView = editor?.cm || editor?.editor?.cm || null;
+      const offset = editorView?.posAtCoords?.({ x: event.clientX, y: event.clientY });
+      if (Number.isFinite(Number(offset)) && typeof editor?.offsetToPos === "function") {
+        return editor.offsetToPos(Number(offset));
+      }
+    } catch (_) {}
+
+    try {
+      return editor?.getCursor?.("to") || editor?.getCursor?.() || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async insertGalleryImageIntoVaultNote(noteFile, imageFile, event, editorHost) {
+    if (!this.plugin.canWriteVault("agregar esta imagen a la nota")) {
+      return false;
+    }
+
+    let linkText = imageFile.path;
+    try {
+      const resolvedLink = this.plugin.app.metadataCache.fileToLinktext?.(imageFile, noteFile.path, true);
+      if (resolvedLink) {
+        linkText = resolvedLink;
+      }
+    } catch (_) {}
+    const embed = `![[${linkText}]]`;
+
+    const eventTarget = event.target instanceof HTMLElement ? event.target : null;
+    const textarea = eventTarget?.closest("textarea") || editorHost.querySelector("textarea");
+    if (textarea instanceof HTMLTextAreaElement && editorHost.contains(textarea)) {
+      const start = Number.isFinite(Number(textarea.selectionStart)) ? Number(textarea.selectionStart) : textarea.value.length;
+      const end = Number.isFinite(Number(textarea.selectionEnd)) ? Number(textarea.selectionEnd) : start;
+      textarea.setRangeText(embed, start, end, "end");
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+      textarea.focus();
+      return true;
+    }
+
+    const editor = this.getEmbeddedEditorForHost(editorHost);
+    if (!editor || typeof editor.replaceRange !== "function") {
+      new Notice("La nota todavia esta cargando. Proba soltar la imagen otra vez.");
+      return false;
+    }
+
+    const position = this.getEditorDropPosition(editor, event) || editor.getCursor?.("to") || editor.getCursor?.();
+    if (!position) {
+      new Notice("No pude ubicar el punto de insercion dentro de la nota.");
+      return false;
+    }
+
+    editor.replaceRange(embed, position);
+    try {
+      if (typeof editor.posToOffset === "function" && typeof editor.offsetToPos === "function") {
+        editor.setCursor(editor.offsetToPos(editor.posToOffset(position) + embed.length));
+      }
+      editor.focus?.();
+    } catch (_) {}
+    return true;
+  }
+
+  attachGalleryImageDropToVaultNote(panel, editorHost, noteFile) {
+    const isExcalidrawNote = this.plugin.isExcalidrawFile(noteFile);
+    const isGalleryImageDrag = (event) => (
+      Array.from(event.dataTransfer?.types || []).includes(GALLERY_IMAGE_DRAG_TYPE)
+      || Boolean(this.galleryDraggedImagePath)
+      || this.plugin.hasDroppedWebImage(event.dataTransfer)
+    );
+    const activate = (event) => {
+      if (!isGalleryImageDrag(event)) {
+        return false;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = "copy";
+      // El frame raiz puede haber mostrado el preview antes de que el cursor
+      // entrara en el editor. Al reclamar el drag para la nota, cancelamos por
+      // completo ese estado (preview, hover y autoscroll del dashboard).
+      this.boardRootDropController?.reset?.();
+      this.clearExternalDropPreview();
+      panel.addClass("is-gallery-image-drop-target");
+      return true;
+    };
+
+    editorHost.addEventListener("dragenter", activate, true);
+    editorHost.addEventListener("dragover", activate, true);
+    editorHost.addEventListener("dragleave", (event) => {
+      if (!isGalleryImageDrag(event)) {
+        return;
+      }
+      if (!(event.relatedTarget instanceof Node) || !editorHost.contains(event.relatedTarget)) {
+        panel.removeClass("is-gallery-image-drop-target");
+      }
+    }, true);
+    editorHost.addEventListener("drop", async (event) => {
+      if (!isGalleryImageDrag(event)) {
+        return;
+      }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      this.boardRootDropController?.reset?.();
+      this.clearExternalDropPreview();
+      panel.removeClass("is-gallery-image-drop-target");
+      try {
+        let imageFile = this.getGalleryDraggedImage(event.dataTransfer);
+        if (!imageFile) {
+          const importedEntries = await this.plugin.resolveDroppedEntriesWithWebImages(event.dataTransfer);
+          imageFile = importedEntries.find((entry) => this.plugin.isSupportedImageFile(entry)) || null;
+        }
+        if (!imageFile) {
+          new Notice("No pude descargar esa imagen. Prueba arrastrando la imagen directamente, no el enlace de la pagina.");
+          return;
+        }
+        const inserted = isExcalidrawNote
+          ? await this.insertImageIntoExcalidraw(imageFile, editorHost, event)
+          : await this.insertGalleryImageIntoVaultNote(noteFile, imageFile, event, editorHost);
+        if (inserted) {
+          new Notice(isExcalidrawNote ? "Imagen agregada a Excalidraw." : `Imagen agregada a ${noteFile.basename}.`);
+        }
+      } finally {
+        this.boardRootDropController?.reset?.();
+        this.clearExternalDropPreview();
+        panel.removeClass("is-gallery-image-drop-target");
+      }
+    }, true);
+  }
+
   /* ---- vault_note panel: muestra una nota real del vault con renderer + editor inline ---- */
   renderVaultNotePanel(parent, panelItem) {
     const title = sanitizeTitle(panelItem.title, "Nota del vault");
@@ -7069,6 +10272,7 @@ class NestBoardView extends ItemView {
     }
 
     const editorHost = panel.createDiv({ cls: "cozy-nest-vault-note-editor" });
+    this.attachGalleryImageDropToVaultNote(panel, editorHost, tFile);
 
     // Embedding real: creamos un WorkspaceLeaf desacoplado y montamos un MarkdownView
     // en modo "source" con live-preview. Asi escribis directo en cualquier formato de
@@ -7183,7 +10387,7 @@ class NestBoardView extends ItemView {
         preview.empty();
         await MarkdownRenderer.render(
           this.plugin.app,
-          content || "> Nota vacia.",
+          content || this.plugin.t("> Nota vacia."),
           preview,
           tFile.path,
           this,
@@ -7289,8 +10493,9 @@ class NestBoardView extends ItemView {
       new Notice(`Imagen reemplazada: ${imageFile.basename || imageFile.name || imageFile.path}`);
     }, {
       hoverClass: "is-drop-target",
-      resolveEntries: (dataTransfer) => this.plugin.resolveDroppedVaultEntries(dataTransfer),
+      resolveEntries: (dataTransfer) => this.plugin.resolveDroppedEntriesWithWebImages(dataTransfer),
       shouldHandle: (event) => !this.isPanelReorderDrag(event.dataTransfer) && !this.isNotebookReorderDrag(event.dataTransfer),
+      emptyNotice: "No pude descargar esa imagen. Prueba arrastrando la imagen directamente, no el enlace de la pagina.",
     });
   }
 
@@ -7327,6 +10532,8 @@ class NestBoardView extends ItemView {
         src: url,
         alt: tFile.basename || "imagen",
         draggable: "false",
+        loading: "lazy",
+        decoding: "async",
       },
     });
 
@@ -7400,11 +10607,39 @@ class NestBoardView extends ItemView {
       }
 
       files.forEach((f) => {
-        const cell = gallery.createDiv();
+        const cell = gallery.createDiv({ cls: "cozy-nest-image-gallery-cell" });
         cell.style.cssText = "aspect-ratio:1;border-radius:6px;overflow:hidden;background:var(--cozy-calendar-muted);cursor:pointer;border:1px solid var(--cozy-panel-border);";
-        const img = cell.createEl("img", { attr: { src: this.plugin.app.vault.getResourcePath(f), alt: f.name } });
+        const img = cell.createEl("img", {
+          attr: {
+            src: this.plugin.app.vault.getResourcePath(f),
+            alt: f.name,
+            loading: "lazy",
+            decoding: "async",
+          },
+        });
         img.style.cssText = "width:100%;height:100%;object-fit:cover;display:block;";
-        cell.setAttr("title", f.path);
+        img.setAttr("draggable", "false");
+        cell.setAttr("draggable", "true");
+        cell.setAttr("title", `${f.path}\nArrastra para agregarla al tablero o a una nota.`);
+        cell.addEventListener("dragstart", (event) => {
+          if (!event.dataTransfer) {
+            return;
+          }
+          this.galleryDraggedImagePath = f.path;
+          event.dataTransfer.effectAllowed = "copy";
+          event.dataTransfer.setData(GALLERY_IMAGE_DRAG_TYPE, f.path);
+          event.dataTransfer.setData("text/plain", `![[${f.path}]]`);
+          event.dataTransfer.setData("application/json", JSON.stringify({ path: f.path, kind: "image" }));
+          try {
+            event.dataTransfer.setDragImage(img, Math.round(img.clientWidth / 2), Math.round(img.clientHeight / 2));
+          } catch (_) {}
+          window.setTimeout(() => cell.addClass("is-dragging"), 0);
+        });
+        cell.addEventListener("dragend", () => {
+          this.galleryDraggedImagePath = "";
+          cell.removeClass("is-dragging");
+          panel.removeClass("is-gallery-image-drop-target");
+        });
         cell.addEventListener("click", () => {
           this.plugin.app.workspace.openLinkText(f.path, "", false);
         });
@@ -7475,7 +10710,7 @@ class NestBoardView extends ItemView {
         const menu = new Menu();
         BLOCK_TYPES.forEach((bt) => {
           menu.addItem((item) => {
-            item.setTitle(bt.label);
+            item.setTitle(this.plugin.t(bt.label));
             item.setIcon(bt.icon);
             item.onClick(() => {
               block.type = bt.id;
@@ -7554,7 +10789,7 @@ class NestBoardView extends ItemView {
         const menu = new Menu();
         BLOCK_TYPES.forEach((bt) => {
           menu.addItem((item) => {
-            item.setTitle(bt.label);
+            item.setTitle(this.plugin.t(bt.label));
             item.setIcon(bt.icon);
             item.onClick(() => {
               const newBlk = createEmptyBlock(bt.id);
@@ -7650,7 +10885,7 @@ class NestBoardView extends ItemView {
       const menu = new Menu();
       BLOCK_TYPES_GRID.forEach(({ id, label }) => {
         menu.addItem((item) =>
-          item.setTitle(label).onClick(async () => {
+          item.setTitle(this.plugin.t(label)).onClick(async () => {
             const newBlock = {
               id: `blk-${Date.now()}`,
               type: id,
@@ -7712,6 +10947,137 @@ class NestBoardView extends ItemView {
     });
   }
 
+  isNotionBasesDatabaseFile(file) {
+    if (!(file instanceof TFile) || file.extension !== "md") return false;
+    try {
+      const frontmatter = this.plugin.app.metadataCache?.getFileCache?.(file)?.frontmatter;
+      if (frontmatter?.["notion-bases"] === true) return true;
+    } catch (_) {}
+    const notionPlugin = this.plugin.app.plugins?.plugins?.["notion-bases"];
+    const configuredName = String(notionPlugin?.settings?.databaseFileName || "_database.md");
+    return file.name === configuredName;
+  }
+
+  isTaskNotesBaseFile(file) {
+    if (!(file instanceof TFile) || file.extension !== "base") return false;
+    const taskNotesPlugin = this.plugin.app.plugins?.plugins?.tasknotes;
+    const mappings = Object.values(taskNotesPlugin?.settings?.commandFileMapping || {})
+      .map((path) => normalizePath(String(path || "")))
+      .filter(Boolean);
+    return mappings.includes(normalizePath(file.path))
+      || /(?:^|\/)TaskNotes\/Views\//iu.test(file.path)
+      || Boolean(taskNotesPlugin);
+  }
+
+  resolvePluginIntegrationFile(panelItem) {
+    const explicitPath = String(panelItem?.filePath || "");
+    const explicitFile = explicitPath ? this.plugin.app.vault.getAbstractFileByPath(explicitPath) : null;
+    if (explicitFile instanceof TFile) return explicitFile;
+
+    if (panelItem?.type === "tasknotes") {
+      const taskNotesPlugin = this.plugin.app.plugins?.plugins?.tasknotes;
+      const preferredPath = normalizePath(String(
+        taskNotesPlugin?.settings?.commandFileMapping?.["open-tasks-view"]
+        || "TaskNotes/Views/tasks-default.base",
+      ));
+      const preferredFile = this.plugin.app.vault.getAbstractFileByPath(preferredPath);
+      if (preferredFile instanceof TFile) return preferredFile;
+      return this.plugin.app.vault.getFiles()
+        .filter((file) => this.isTaskNotesBaseFile(file))
+        .sort((left, right) => {
+          const leftMain = /tasks-default\.base$/iu.test(left.path) ? 0 : 1;
+          const rightMain = /tasks-default\.base$/iu.test(right.path) ? 0 : 1;
+          return leftMain - rightMain || left.path.localeCompare(right.path, LOCALE);
+        })[0] || null;
+    }
+
+    if (panelItem?.type === "notion_bases") {
+      return this.plugin.app.vault.getMarkdownFiles()
+        .filter((file) => this.isNotionBasesDatabaseFile(file))
+        .sort((left, right) => left.path.localeCompare(right.path, LOCALE))[0] || null;
+    }
+
+    return null;
+  }
+
+  async openPluginIntegrationFile(type, file) {
+    if (!(file instanceof TFile)) return;
+    if (type === "notion_bases") {
+      const notionPlugin = this.plugin.app.plugins?.plugins?.["notion-bases"];
+      if (notionPlugin && typeof notionPlugin.openDatabaseInLeaf === "function") {
+        const leaf = this.plugin.app.workspace.getLeaf("tab");
+        await notionPlugin.openDatabaseInLeaf(leaf, file);
+        return;
+      }
+    }
+    await this.plugin.app.workspace.getLeaf("tab").openFile(file);
+  }
+
+  renderPluginIntegrationPanel(parent, panelItem) {
+    const isTaskNotes = panelItem.type === "tasknotes";
+    const pluginId = isTaskNotes ? "tasknotes" : "notion-bases";
+    const label = isTaskNotes ? "TaskNotes" : "Notion Bases";
+    const panel = this.createPanel(parent, sanitizeTitle(panelItem.title, label));
+    panel.addClass("cozy-nest-plugin-integration-panel", `is-${panelItem.type}`);
+
+    const activePlugin = this.plugin.app.plugins?.plugins?.[pluginId];
+    if (!activePlugin) {
+      panel.createEl("p", {
+        cls: "cozy-nest-empty-state",
+        text: `${label} no esta activo. Activalo en Plugins de la comunidad y recarga esta ventana.`,
+      });
+      return panel;
+    }
+
+    const file = this.resolvePluginIntegrationFile(panelItem);
+    if (!(file instanceof TFile)) {
+      panel.createEl("p", {
+        cls: "cozy-nest-empty-state",
+        text: isTaskNotes
+          ? "No encontre una vista .base de TaskNotes. Abri TaskNotes una vez para crear sus vistas predeterminadas."
+          : "Todavia no hay una base de Notion Bases. Crea o abre una y despues arrastra su _database.md al tablero.",
+      });
+      const openButton = panel.createEl("button", {
+        cls: "cozy-nest-inline-button mod-cta",
+        text: isTaskNotes ? "Abrir TaskNotes" : "Abrir Notion Bases",
+      });
+      openButton.addEventListener("click", () => {
+        void this.plugin.app.commands.executeCommandById(
+          isTaskNotes ? "tasknotes:open-tasks-view" : "notion-bases:open-database",
+        );
+      });
+      return panel;
+    }
+
+    const toolbar = panel.createDiv({ cls: "cozy-nest-plugin-integration-toolbar" });
+    const pathChip = toolbar.createEl("button", {
+      cls: "cozy-nest-chip cozy-nest-plugin-integration-path",
+      text: file.path,
+      attr: { type: "button", title: "Abrir aparte" },
+    });
+    pathChip.addEventListener("click", () => {
+      void this.openPluginIntegrationFile(panelItem.type, file);
+    });
+
+    const host = panel.createDiv({ cls: "cozy-nest-plugin-integration-host" });
+    const viewStates = isTaskNotes
+      ? null
+      : [{ type: "notion-bases-view", state: { dbFilePath: file.path } }];
+    void this.mountNativeFileView(host, file, {
+      leafClass: `cozy-nest-plugin-leaf is-${panelItem.type}`,
+      viewStates,
+    }).then((loaded) => {
+      if (!loaded && host.isConnected) {
+        host.empty();
+        host.createEl("p", {
+          cls: "cozy-nest-empty-state",
+          text: `No pude montar ${label} dentro del dashboard. Usa Abrir aparte desde el menu de la ventana.`,
+        });
+      }
+    });
+    return panel;
+  }
+
   renderTaskNotesPanel(parent) {
     const panel = this.createPanel(parent, "Tasks");
     panel.addClass("cozy-nest-task-panel");
@@ -7727,7 +11093,7 @@ class NestBoardView extends ItemView {
     this.taskBoardRequestId = requestId;
 
     this.plugin
-      .getTaskBoardItems(9)
+      .getTaskBoardItems(100)
       .then((tasks) => {
         if (this.taskBoardRequestId !== requestId || !list.isConnected) {
           return;
@@ -7745,6 +11111,7 @@ class NestBoardView extends ItemView {
 
         tasks.forEach((task) => {
           const note = list.createDiv({ cls: "cozy-nest-task-note" });
+          note.toggleClass("is-completed", Boolean(task.checked));
           const row = note.createDiv({ cls: "cozy-nest-task-row" });
 
           const checkbox = row.createEl("input", {
@@ -7753,8 +11120,21 @@ class NestBoardView extends ItemView {
           });
           checkbox.checked = Boolean(task.checked);
           checkbox.addEventListener("change", async () => {
+            const previousChecked = Boolean(task.checked);
+            const nextChecked = Boolean(checkbox.checked);
             checkbox.disabled = true;
-            await this.plugin.toggleTask(task, checkbox.checked);
+            task.checked = nextChecked;
+            note.toggleClass("is-completed", nextChecked);
+            try {
+              await this.plugin.toggleTask(task, nextChecked);
+            } catch (error) {
+              task.checked = previousChecked;
+              checkbox.checked = previousChecked;
+              note.toggleClass("is-completed", previousChecked);
+              new Notice("No pude actualizar esa tarea.");
+            } finally {
+              checkbox.disabled = false;
+            }
           });
 
           const meta = row.createDiv({ cls: "cozy-nest-task-meta" });
@@ -7894,7 +11274,7 @@ class NestBoardView extends ItemView {
     this.taskBoardRequestId = requestId;
 
     this.plugin
-      .getTaskBoardItems(9)
+      .getTaskBoardItems(100)
       .then((tasks) => {
         if (this.taskBoardRequestId !== requestId || !list.isConnected) {
           return;
@@ -7913,6 +11293,7 @@ class NestBoardView extends ItemView {
 
         tasks.forEach((task) => {
           const note = list.createDiv({ cls: "cozy-nest-task-note" });
+          note.toggleClass("is-completed", Boolean(task.checked));
           const row = note.createDiv({ cls: "cozy-nest-task-row" });
 
           const checkbox = row.createEl("input", {
@@ -7921,8 +11302,21 @@ class NestBoardView extends ItemView {
           });
           checkbox.checked = task.checked;
           checkbox.addEventListener("change", async () => {
+            const previousChecked = Boolean(task.checked);
+            const nextChecked = Boolean(checkbox.checked);
             checkbox.disabled = true;
-            await this.plugin.toggleTask(task, checkbox.checked);
+            task.checked = nextChecked;
+            note.toggleClass("is-completed", nextChecked);
+            try {
+              await this.plugin.toggleTask(task, nextChecked);
+            } catch (error) {
+              task.checked = previousChecked;
+              checkbox.checked = previousChecked;
+              note.toggleClass("is-completed", previousChecked);
+              new Notice("No pude actualizar esa tarea.");
+            } finally {
+              checkbox.disabled = false;
+            }
           });
 
           const meta = row.createDiv({ cls: "cozy-nest-task-meta" });
@@ -7993,8 +11387,9 @@ class NestBoardView extends ItemView {
     const panel = this.createPanel(parent, "Personalizacion");
     const templatesSection = this.createCustomizationSection(panel, "Templates", true);
     const themeList = templatesSection.createDiv({ cls: "cozy-nest-theme-list" });
+    const availableThemePacks = this.plugin.getAvailableThemePacks();
 
-    this.plugin.getAvailableThemePacks().forEach((pack) => {
+    availableThemePacks.forEach((pack) => {
       const button = themeList.createEl("button", {
         cls: `cozy-nest-theme-button${this.plugin.settings.themePackId === pack.id ? " is-active" : ""}`,
       });
@@ -8013,6 +11408,12 @@ class NestBoardView extends ItemView {
       const copy = button.createDiv({ cls: "cozy-nest-theme-copy" });
       copy.createEl("strong", { text: pack.label });
     });
+    if (!availableThemePacks.length) {
+      themeList.createEl("p", {
+        cls: "cozy-nest-empty-state",
+        text: "No se encontraron templates visuales. Usa Recargar templates; NestBoard mostrara la carpeta exacta que necesita revision.",
+      });
+    }
 
     // Bloque "Paleta base" removido: cada theme pack ya define su propio preset
     // (themePreset) y sus tokens de color. Mantener la elección aquí era redundante
@@ -8201,7 +11602,7 @@ class NestBoardView extends ItemView {
     const toolsSection = this.createCustomizationSection(panel, "Herramientas", false);
     const toggles = toolsSection.createDiv({ cls: "cozy-nest-toggle-list" });
     this.createInlineButton(toggles, "Recargar templates", async () => {
-      await this.plugin.reloadThemePacks();
+      await this.plugin.reloadThemePacks({ forceRoot: true, notify: true });
       this.plugin.refreshViews();
     });
     this.createInlineButton(toggles, "Abrir ajustes", () => this.plugin.openSettings(), true);
@@ -8230,12 +11631,11 @@ class NestBoardSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Idioma")
-      .setDesc("Cambia los textos principales del plugin. Castellano mantiene la experiencia actual.")
+      .setDesc("Cambia toda la interfaz de NestBoard.")
       .addDropdown((dropdown) => {
         LANGUAGE_OPTIONS.forEach((option) => dropdown.addOption(option.id, option.label));
         dropdown.setValue(this.plugin.getLanguage()).onChange(async (value) => {
-          this.plugin.settings.language = normalizeLanguage(value, DEFAULT_SETTINGS.language);
-          await this.plugin.savePluginSettings({ silent: true });
+          await this.plugin.setLanguage(value);
           this.display();
           this.plugin.refreshViews();
         });
@@ -8412,7 +11812,12 @@ class NestBoardSettingTab extends PluginSettingTab {
       .setName("Template visual")
       .setDesc("Pack visual con assets, tokens y estructura exportable para el dashboard.")
       .addDropdown((dropdown) => {
-        this.plugin.getAvailableThemePacks().forEach((pack) => dropdown.addOption(pack.id, pack.label));
+        const availableThemePacks = this.plugin.getAvailableThemePacks();
+        if (!availableThemePacks.length) {
+          dropdown.addOption("", "No se encontraron templates");
+          dropdown.setDisabled(true);
+        }
+        availableThemePacks.forEach((pack) => dropdown.addOption(pack.id, pack.label));
         dropdown.setValue(this.plugin.settings.themePackId).onChange(async (value) => {
           this.plugin.settings.themePackId = normalizeVisibleThemePackId(value, DEFAULT_SETTINGS.themePackId);
           await this.plugin.savePluginSettings();
@@ -8420,7 +11825,7 @@ class NestBoardSettingTab extends PluginSettingTab {
       })
       .addButton((button) =>
         button.setButtonText("Recargar").onClick(async () => {
-          await this.plugin.reloadThemePacks();
+          await this.plugin.reloadThemePacks({ forceRoot: true, notify: true });
           this.display();
           this.plugin.refreshViews();
         }),
@@ -8506,16 +11911,6 @@ class NestBoardSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("Lucecitas")
-      .setDesc("Prende o apaga la ambientación decorativa del encabezado.")
-      .addToggle((toggle) =>
-        toggle.setValue(this.plugin.settings.showAmbientLights).onChange(async (value) => {
-          this.plugin.settings.showAmbientLights = value;
-          await this.plugin.savePluginSettings();
-        }),
-      );
-
-    new Setting(containerEl)
       .setName("Nombre de la mascota")
       .setDesc("Texto mostrado junto a la mascota de consejos.")
       .addText((text) =>
@@ -8581,12 +11976,19 @@ class NestBoardPlugin extends Plugin {
 
   async onload() {
     await this.loadPluginSettings();
+    if (this.applyLanguageContentDefaults(this.getLanguage())) {
+      await this.saveData(this.settings);
+    }
+    activeNestBoardPlugin = this;
     await this.reloadThemePacks();
     this.recentOpenedPaths = [];
     this.quickDraftSaveTimers = new Map();
+    this.canvasImageScanTimers = new Set();
+    this.canvasImageDropProbeCache = new WeakMap();
+    this.lastCanvasImageDrop = { key: "", at: 0 };
     await this.loadBlocksScript();
     this.registerView(VIEW_TYPE, (leaf) => new NestBoardView(leaf, this));
-    this.addRibbonIcon("home", this.t("Abrir NestBoard"), async () => {
+    this.ribbonIconEl = this.addRibbonIcon("home", this.t("Abrir NestBoard"), async () => {
       await this.activateDashboard();
     });
     this.addCommand({
@@ -8613,26 +12015,74 @@ class NestBoardPlugin extends Plugin {
     this.registerEvent(this.app.vault.on("create", (file) => this.handleVaultChange(file)));
     this.registerEvent(this.app.vault.on("delete", (file) => this.handleVaultChange(file)));
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => this.handleVaultRename(file, oldPath)));
-    this.registerEvent(this.app.vault.on("modify", (file) => this.handleVaultChange(file)));
-    this.registerEvent(this.app.workspace.on("file-open", (file) => this.handleFileOpen(file)));
+    this.registerEvent(this.app.vault.on("modify", (file) => {
+      this.handleVaultChange(file);
+      if (file instanceof TFile && file.extension === "canvas") {
+        this.scheduleOpenCanvasImageScaling();
+      }
+    }));
+    this.registerEvent(this.app.workspace.on("file-open", (file) => {
+      this.handleFileOpen(file);
+      if (file instanceof TFile && file.extension === "canvas") {
+        this.scheduleOpenCanvasImageScaling();
+      }
+    }));
+    this.registerEvent(this.app.workspace.on("layout-change", () => this.scheduleOpenCanvasImageScaling()));
+    this.registerDomEvent(document, "pointerdown", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (
+        target?.closest?.(".cozy-nest-canvas-native-host")
+        && target.closest?.(".canvas-node, .canvas-node-resizer, .canvas-selection")
+      ) {
+        // Se ejecuta solo dentro del Canvas embebido para preparar el contenido
+        // de imagen sin alterar los Canvas que el usuario abre en pestanas normales.
+        this.prepareOpenCanvasImageNodes();
+      }
+    }, true);
+    this.registerDomEvent(document, "dragover", (event) => {
+      this.handleManagedCanvasImageDragOver(event);
+    }, true);
+    this.registerDomEvent(document, "drop", (event) => {
+      void this.handleManagedCanvasImageDrop(event);
+    }, true);
+    this.registerDomEvent(document, "dragend", () => {
+      this.clearAllDashboardDropPreviews();
+    }, true);
+    this.scheduleOpenCanvasImageScaling();
     this.addSettingTab(new NestBoardSettingTab(this.app, this));
   }
 
   async onunload() {
     await this.flushQuickDraftSaves();
+    if (this.canvasImageScanTimers instanceof Set) {
+      this.canvasImageScanTimers.forEach((timer) => window.clearTimeout(timer));
+      this.canvasImageScanTimers.clear();
+    }
     this.app.workspace.detachLeavesOfType(VIEW_TYPE);
+    if (activeNestBoardPlugin === this) {
+      activeNestBoardPlugin = null;
+    }
   }
 
   async loadPluginSettings() {
-    this.settings = normalizeSettings(await this.loadData());
+    const storedSettings = await this.loadData();
+    this.settings = normalizeSettings(storedSettings);
+    const storedProfiles = Array.isArray(storedSettings?.dashboardProfiles)
+      ? storedSettings.dashboardProfiles
+      : [];
+    const hasLegacyAmbientLights = Object.prototype.hasOwnProperty.call(storedSettings || {}, "showAmbientLights")
+      || storedProfiles.some((profile) => Object.prototype.hasOwnProperty.call(profile?.snapshot || {}, "showAmbientLights"));
+    if (hasLegacyAmbientLights) {
+      await this.saveData(this.settings);
+    }
     this.taskBoardCache = null;
     this.taskBoardPromise = null;
   }
 
   async resetPluginSettingsToDefaults() {
-    const confirmed = window.confirm(
+    const confirmed = window.confirm(this.t(
       "Restablecer NestBoard?\n\nEsto solo borra la configuracion del plugin: ventanas, dashboards guardados, estilos y ajustes. No borra ni modifica notas del vault.",
-    );
+    ));
     if (!confirmed) {
       new Notice("Reset cancelado. No se modifico nada.");
       return;
@@ -8657,7 +12107,7 @@ class NestBoardPlugin extends Plugin {
     if (!this.isSafeMode()) {
       return true;
     }
-    new Notice(`Modo seguro activo: no voy a ${actionLabel}. Desactivalo en ajustes si queres permitir escrituras.`);
+    new Notice(this.t(`Modo seguro activo: no voy a ${this.t(actionLabel)}. Desactivalo en ajustes si queres permitir escrituras.`));
     return false;
   }
 
@@ -8862,18 +12312,27 @@ class NestBoardPlugin extends Plugin {
     new Notice(`Dashboard activo: ${profile.label}`);
   }
 
-  async reloadThemePacks() {
+  async reloadThemePacks(options = {}) {
+    await this.resolvePluginResourceRoot({ force: options?.forceRoot === true });
     this.themePacks = await this.discoverThemePacks();
     this.themePackMap = new Map(this.themePacks.map((pack) => [pack.id, pack]));
     if (!this.themePackMap.has(this.settings.themePackId)) {
       const fallbackPack = this.themePackMap.get(getDefaultThemePackId()) || this.themePacks[0];
       this.settings.themePackId = fallbackPack ? fallbackPack.id : getDefaultThemePackId();
     }
+    if (options?.notify === true) {
+      if (this.themePacks.length) {
+        new Notice(`${this.themePacks.length} templates visuales cargados.`);
+      } else {
+        const root = this.pluginResourceRoot || this.getPluginResourcePath();
+        new Notice(`No encontre templates en ${root}/themes. Revisa que cada carpeta incluya theme.json.`);
+      }
+    }
     return this.themePacks;
   }
 
   async discoverThemePacks() {
-    const pluginRoot = this.getPluginResourcePath();
+    const pluginRoot = await this.resolvePluginResourceRoot();
     const packs = new Map(
       BUILTIN_THEME_PACKS
         .map((pack) => normalizeThemePack(pack, { basePath: pluginRoot }))
@@ -8882,6 +12341,7 @@ class NestBoardPlugin extends Plugin {
     );
     const themesRoot = this.getPluginResourcePath("themes");
 
+    const errors = [];
     try {
       const listing = await this.app.vault.adapter.list(themesRoot);
       for (const folderPath of listing?.folders || []) {
@@ -8902,14 +12362,24 @@ class NestBoardPlugin extends Plugin {
           }
           packs.set(pack.id, pack);
         } catch (error) {
+          errors.push({ path: manifestPath, error });
           console.warn(`[${this.manifest.id}] No pude cargar el theme pack en ${manifestPath}`, error);
         }
       }
     } catch (error) {
+      errors.push({ path: themesRoot, error });
       console.warn(`[${this.manifest.id}] No pude listar la carpeta de theme packs`, error);
     }
 
-    return [...packs.values()].sort((left, right) => left.label.localeCompare(right.label, LOCALE));
+    const discovered = [...packs.values()].sort((left, right) => left.label.localeCompare(right.label, LOCALE));
+    this.lastThemeDiscovery = {
+      root: pluginRoot,
+      themesRoot,
+      loaded: discovered.length,
+      errors,
+      at: Date.now(),
+    };
+    return discovered;
   }
 
   async savePluginSettings(options = {}) {
@@ -8945,6 +12415,232 @@ class NestBoardPlugin extends Plugin {
       panel.folderPath = String(folderPath || "");
       await this.savePluginSettings({ silent: true });
     }
+  }
+
+  async savePanelWebUrl(panelId, webUrl) {
+    const panel = this.settings.panelLayout.find((item) => item.id === panelId && item.type === "browser");
+    if (panel) {
+      panel.webUrl = normalizeBrowserUrl(webUrl);
+      await this.savePluginSettings({ silent: true });
+    }
+  }
+
+  openTimerPanelModal(panelId) {
+    const panel = this.settings.panelLayout.find((item) => item.id === panelId && item.type === "timer");
+    if (!panel) return;
+    new TimerPanelModal(this.app, this, panel).open();
+  }
+
+  async setTimerPanelStyle(panelId, style) {
+    const panel = this.settings.panelLayout.find((item) => item.id === panelId && item.type === "timer");
+    if (!panel) return;
+    const nextStyle = normalizeTimerStyle(style);
+    if (normalizeTimerStyle(panel.timerStyle) === nextStyle) return;
+    panel.timerStyle = nextStyle;
+    await this.savePluginSettings({ silent: true });
+    this.refreshPanelViews(panelId, { contentChanged: true });
+  }
+
+  async toggleTimerPanelMode(panelId) {
+    const panel = this.settings.panelLayout.find((item) => item.id === panelId && item.type === "timer");
+    if (!panel) return;
+    if (panel.timerStatus === "running" && panel.timerTaskPath) {
+      await this.stopTaskNotesTime(panel.timerTaskPath);
+    }
+    panel.timerMode = normalizeTimerMode(panel.timerMode) === "countdown" ? "stopwatch" : "countdown";
+    panel.timerStatus = "idle";
+    panel.timerStartedAt = 0;
+    panel.timerElapsedSeconds = 0;
+    await this.savePluginSettings({ silent: true });
+    this.refreshPanelViews(panelId, { contentChanged: true });
+  }
+
+  getTaskNotesPlugin() {
+    return this.app?.plugins?.getPlugin?.("tasknotes")
+      || this.app?.plugins?.plugins?.tasknotes
+      || null;
+  }
+
+  async getTaskNotesApi() {
+    const taskNotes = this.getTaskNotesPlugin();
+    const api = taskNotes?.api || null;
+    if (!api) return null;
+    try {
+      if (api.lifecycle?.isReady?.() === false && typeof api.lifecycle?.ready === "function") {
+        await api.lifecycle.ready();
+      }
+    } catch (_) {}
+    return api;
+  }
+
+  async getTaskNotesTasks() {
+    const api = await this.getTaskNotesApi();
+    let tasks = [];
+    try {
+      tasks = typeof api?.tasks?.list === "function" ? await api.tasks.list() : [];
+    } catch (error) {
+      console.warn("[cozy-nest] No se pudieron leer las tareas de TaskNotes.", error);
+      tasks = [];
+    }
+    if (!Array.isArray(tasks)) return [];
+    return tasks
+      .map((task) => {
+        const path = String(task?.path || task?.file?.path || task?.id || "").trim();
+        if (!path) return null;
+        const title = String(task?.title || task?.name || task?.file?.basename || path.split("/").pop()?.replace(/\.md$/iu, "") || path);
+        const status = String(task?.status || "").toLowerCase();
+        return {
+          path,
+          title,
+          completed: Boolean(task?.completed) || ["done", "completed", "complete", "cancelled", "canceled"].includes(status),
+          archived: Boolean(task?.archived),
+        };
+      })
+      .filter((task) => task && !task.archived)
+      .sort((left, right) => {
+        if (left.completed !== right.completed) return left.completed ? 1 : -1;
+        return left.title.localeCompare(right.title, this.getLocale());
+      })
+      .slice(0, 500);
+  }
+
+  getTimerPanelSnapshot(panel) {
+    const status = normalizeTimerStatus(panel?.timerStatus);
+    const mode = normalizeTimerMode(panel?.timerMode);
+    const durationSeconds = normalizeTimerDurationMinutes(panel?.timerDurationMinutes) * 60;
+    const storedElapsed = normalizeTimerElapsedSeconds(panel?.timerElapsedSeconds);
+    const startedAt = Number(panel?.timerStartedAt) || 0;
+    const liveElapsed = status === "running" && startedAt > 0
+      ? storedElapsed + Math.max(0, Math.floor((Date.now() - startedAt) / 1000))
+      : storedElapsed;
+    const elapsedSeconds = Math.max(0, liveElapsed);
+    const displaySeconds = mode === "countdown"
+      ? Math.max(0, durationSeconds - elapsedSeconds)
+      : elapsedSeconds;
+    const progress = durationSeconds > 0
+      ? clamp(elapsedSeconds / durationSeconds, 0, 1)
+      : 0;
+    const completedNow = mode === "countdown" && status === "running" && elapsedSeconds >= durationSeconds;
+    const statusLabel = status === "running"
+      ? "En marcha"
+      : status === "paused"
+        ? "En pausa"
+        : status === "completed"
+          ? "Completado"
+          : "Listo";
+    return {
+      status,
+      mode,
+      durationSeconds,
+      elapsedSeconds,
+      displaySeconds,
+      progress,
+      completedNow,
+      statusLabel,
+    };
+  }
+
+  async isTaskNotesTimeActive(taskPath) {
+    const api = await this.getTaskNotesApi();
+    if (typeof api?.time?.active !== "function") return false;
+    try {
+      const raw = await api.time.active();
+      const entries = Array.isArray(raw)
+        ? raw
+        : Array.isArray(raw?.entries)
+          ? raw.entries
+          : Array.isArray(raw?.sessions)
+            ? raw.sessions
+            : [];
+      return entries.some((entry) => {
+        const path = String(entry?.taskPath || entry?.task?.path || entry?.path || entry?.taskId || "");
+        return path === taskPath;
+      });
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async startTaskNotesTime(taskPath) {
+    const path = String(taskPath || "").trim();
+    if (!path) return false;
+    const api = await this.getTaskNotesApi();
+    if (typeof api?.time?.start !== "function") return false;
+    if (await this.isTaskNotesTimeActive(path)) return true;
+    await api.time.start(path);
+    return true;
+  }
+
+  async stopTaskNotesTime(taskPath) {
+    const path = String(taskPath || "").trim();
+    if (!path) return false;
+    const api = await this.getTaskNotesApi();
+    if (typeof api?.time?.stop !== "function") return false;
+    try {
+      await api.time.stop(path);
+      return true;
+    } catch (error) {
+      console.warn(`[cozy-nest] No se pudo detener el tiempo de TaskNotes para ${path}.`, error);
+      return false;
+    }
+  }
+
+  async startTimerPanel(panelId) {
+    const panel = this.settings.panelLayout.find((item) => item.id === panelId && item.type === "timer");
+    if (!panel || panel.timerStatus === "running") return;
+    if (panel.timerStatus === "completed") {
+      panel.timerElapsedSeconds = 0;
+    }
+    if (panel.timerTaskPath) {
+      try {
+        const linked = await this.startTaskNotesTime(panel.timerTaskPath);
+        if (!linked) new Notice("TaskNotes no esta disponible. El reloj seguira funcionando de forma local.");
+      } catch (error) {
+        console.warn("[cozy-nest] No se pudo iniciar el registro de TaskNotes.", error);
+        new Notice("No pude iniciar el registro en TaskNotes. El reloj seguira funcionando de forma local.");
+      }
+    }
+    panel.timerStatus = "running";
+    panel.timerStartedAt = Date.now();
+    await this.savePluginSettings({ silent: true });
+    this.refreshPanelViews(panelId, { contentChanged: true });
+  }
+
+  async pauseTimerPanel(panelId, options = {}) {
+    const panel = this.settings.panelLayout.find((item) => item.id === panelId && item.type === "timer");
+    if (!panel || panel.timerStatus !== "running") return;
+    const snapshot = this.getTimerPanelSnapshot(panel);
+    panel.timerElapsedSeconds = normalizeTimerElapsedSeconds(snapshot.elapsedSeconds);
+    panel.timerStartedAt = 0;
+    panel.timerStatus = "paused";
+    if (panel.timerTaskPath) await this.stopTaskNotesTime(panel.timerTaskPath);
+    await this.savePluginSettings({ silent: true });
+    if (!options?.silentRefresh) this.refreshPanelViews(panelId, { contentChanged: true });
+  }
+
+  async resetTimerPanel(panelId) {
+    const panel = this.settings.panelLayout.find((item) => item.id === panelId && item.type === "timer");
+    if (!panel) return;
+    if (panel.timerStatus === "running" && panel.timerTaskPath) {
+      await this.stopTaskNotesTime(panel.timerTaskPath);
+    }
+    panel.timerStatus = "idle";
+    panel.timerStartedAt = 0;
+    panel.timerElapsedSeconds = 0;
+    await this.savePluginSettings({ silent: true });
+    this.refreshPanelViews(panelId, { contentChanged: true });
+  }
+
+  async completeTimerPanel(panelId) {
+    const panel = this.settings.panelLayout.find((item) => item.id === panelId && item.type === "timer");
+    if (!panel || panel.timerStatus !== "running") return;
+    panel.timerElapsedSeconds = normalizeTimerDurationMinutes(panel.timerDurationMinutes) * 60;
+    panel.timerStartedAt = 0;
+    panel.timerStatus = "completed";
+    if (panel.timerTaskPath) await this.stopTaskNotesTime(panel.timerTaskPath);
+    await this.savePluginSettings({ silent: true });
+    this.refreshPanelViews(panelId, { contentChanged: true });
+    new Notice(`${sanitizeTitle(panel.title, "Temporizador")}: tiempo completado.`);
   }
 
   applyQuickDraftUpdate(panelId, updates = {}) {
@@ -9038,7 +12734,7 @@ class NestBoardPlugin extends Plugin {
     this._vaultChangeTimer = window.setTimeout(() => {
       this._vaultChangeTimer = null;
       this.invalidateTaskBoard();
-      this.refreshViews();
+      this.refreshVaultDataViews(file);
     }, 400);
   }
 
@@ -9047,7 +12743,7 @@ class NestBoardPlugin extends Plugin {
       return false;
     }
     return this.settings.panelLayout.some((panel) =>
-      panel && panel.type === "vault_note" && panel.filePath === path,
+      panel && ["vault_note", "notion_bases"].includes(panel.type) && panel.filePath === path,
     );
   }
 
@@ -9238,6 +12934,34 @@ class NestBoardPlugin extends Plugin {
     });
   }
 
+  refreshPanelViews(panelId, options = {}) {
+    const id = String(panelId || "");
+    if (!id) return;
+    this.app.workspace.getLeavesOfType(VIEW_TYPE).forEach((leaf) => {
+      if (!(leaf.view instanceof NestBoardView)) return;
+      if (options?.layoutChanged === true) {
+        leaf.view.syncRenderedPanelLayout();
+      }
+      const refreshed = leaf.view.refreshPanelInstance(id, {
+        addIfMissing: options?.addIfMissing === true,
+        contentChanged: options?.contentChanged !== false,
+      });
+      if (!refreshed && options?.fallbackRender !== false) {
+        leaf.view.render();
+      }
+    });
+  }
+
+  removePanelViews(panelId) {
+    const id = String(panelId || "");
+    if (!id) return;
+    this.app.workspace.getLeavesOfType(VIEW_TYPE).forEach((leaf) => {
+      if (leaf.view instanceof NestBoardView) {
+        leaf.view.removePanelInstance(id);
+      }
+    });
+  }
+
   previewPanelBackground(panelId, updates = {}) {
     const currentPanel = this.settings.panelLayout.find((panel) => panel.id === panelId);
     if (!currentPanel) {
@@ -9303,6 +13027,14 @@ class NestBoardPlugin extends Plugin {
     });
   }
 
+  refreshVaultDataViews(file = null) {
+    this.app.workspace.getLeavesOfType(VIEW_TYPE).forEach((leaf) => {
+      if (leaf.view instanceof NestBoardView) {
+        leaf.view.refreshVaultDataPanels(file);
+      }
+    });
+  }
+
   async activateDashboard() {
     let leaf = this.app.workspace.getLeavesOfType(VIEW_TYPE)[0];
     if (!leaf) {
@@ -9338,7 +13070,7 @@ class NestBoardPlugin extends Plugin {
 
   getAddablePanelDefinitions() {
     const visibleTypes = new Set(this.settings.panelLayout.map((panel) => panel.type));
-    const priority = ["collection", "vault_map", "vault_note", "graph"];
+    const priority = ["timer", "collection", "vault_note", "browser", "vault_map", "graph"];
     const primary = priority
       .map((type) => getPanelDefinition(type))
       .filter((definition) => definition.addable !== false && (!definition.singleton || !visibleTypes.has(definition.type)));
@@ -9377,59 +13109,86 @@ class NestBoardPlugin extends Plugin {
     const definition = getPanelDefinition(type);
     const column = normalizePanelColumn(preferredColumn || definition.defaultColumn, definition.defaultColumn);
     const frame = getLegacyPanelGridFrame(column);
+    const timerWidth = definition.type === "timer" ? 3 : frame.w;
     return {
       column,
       gridX: frame.x,
       gridY: 0,
-      gridW: frame.w,
+      gridW: timerWidth,
       gridH: panelHeightToGridRows(definition.defaultHeight),
       height: definition.defaultHeight,
     };
   }
 
-  async addPanel(type, column) {
+  async addPanel(type, column, dropHint = null, options = {}) {
     const definition = getPanelDefinition(type);
     if (definition.singleton && this.settings.panelLayout.some((panel) => panel.type === definition.type)) {
       new Notice("Esa ventana ya existe en el tablero.");
-      return;
+      return false;
     }
 
     const gridPlacement = this.getDefaultPanelGridPlacement(definition.type, column || definition.defaultColumn);
+    const preferredX = dropHint && Number.isFinite(Number(dropHint.gridX)) ? Number(dropHint.gridX) : gridPlacement.gridX;
+    const preferredY = dropHint && Number.isFinite(Number(dropHint.gridY)) ? Number(dropHint.gridY) : gridPlacement.gridY;
+    const preferredW = dropHint && Number.isFinite(Number(dropHint.gridW)) ? Number(dropHint.gridW) : gridPlacement.gridW;
+    const preferredH = dropHint && Number.isFinite(Number(dropHint.gridH)) ? Number(dropHint.gridH) : gridPlacement.gridH;
     const nextPanel = {
       id: createEntityId("panel"),
       type: definition.type,
       column: gridPlacement.column,
-      height: gridPlacement.height,
-      gridX: gridPlacement.gridX,
-      gridY: gridPlacement.gridY,
-      gridW: gridPlacement.gridW,
-      gridH: gridPlacement.gridH,
+      height: gridRowsToPanelHeight(preferredH),
+      gridX: preferredX,
+      gridY: preferredY,
+      gridW: preferredW,
+      gridH: preferredH,
       title: definition.label,
       titleFont: "",
       titleColor: "",
       panelColor: "",
       panelOpacity: "",
       viewMode: definition.type === "recent" ? "recent" : "",
-      items: panelTypeSupportsItems(definition.type) ? [] : [],
+      items: panelTypeSupportsItems(definition.type) ? normalizePanelItems(options.items) : [],
       blocks: panelTypeSupportsBlocks(definition.type) ? [] : undefined,
-      filePath: panelTypeSupportsFilePath(definition.type) ? "" : undefined,
+      filePath: panelTypeSupportsFilePath(definition.type) ? String(options.filePath || "") : undefined,
       folderPath: panelTypeSupportsFolderPath(definition.type) ? "" : undefined,
+      webUrl: panelTypeSupportsWebUrl(definition.type) ? normalizeBrowserUrl(options.webUrl) : undefined,
       quickDraftTitle: panelTypeSupportsQuickDraft(definition.type) ? "" : undefined,
       quickDraftText: panelTypeSupportsQuickDraft(definition.type) ? "" : undefined,
       quickDraftUpdatedAt: panelTypeSupportsQuickDraft(definition.type) ? 0 : undefined,
+      timerTaskPath: definition.type === "timer" ? "" : undefined,
+      timerTaskTitle: definition.type === "timer" ? "" : undefined,
+      timerMode: definition.type === "timer" ? "countdown" : undefined,
+      timerDurationMinutes: definition.type === "timer" ? 25 : undefined,
+      timerStyle: definition.type === "timer" ? "ring" : undefined,
+      timerAccent: definition.type === "timer" ? "" : undefined,
+      timerStatus: definition.type === "timer" ? "idle" : undefined,
+      timerStartedAt: definition.type === "timer" ? 0 : undefined,
+      timerElapsedSeconds: definition.type === "timer" ? 0 : undefined,
     };
-    const openPlacement = findAvailablePanelGridPosition(
-      this.settings.panelLayout,
-      nextPanel.gridW,
-      nextPanel.gridH,
-      nextPanel.gridX,
-      nextPanel.gridY,
-    );
-    nextPanel.gridX = openPlacement.gridX;
-    nextPanel.gridY = openPlacement.gridY;
-    this.settings.panelLayout = resolvePanelGridCollisions([...this.settings.panelLayout, nextPanel], nextPanel.id);
+    if (dropHint) {
+      const insertionPlacement = resolvePanelInsertionPlacement(this.settings.panelLayout, nextPanel.id, nextPanel);
+      Object.assign(nextPanel, insertionPlacement, { height: gridRowsToPanelHeight(insertionPlacement.gridH) });
+      this.settings.panelLayout = normalizePanelLayout([...this.settings.panelLayout, nextPanel], { resolveCollisions: false });
+    } else {
+      const openPlacement = findAvailablePanelGridPosition(
+        this.settings.panelLayout,
+        nextPanel.gridW,
+        nextPanel.gridH,
+        nextPanel.gridX,
+        nextPanel.gridY,
+      );
+      nextPanel.gridX = openPlacement.gridX;
+      nextPanel.gridY = openPlacement.gridY;
+      this.settings.panelLayout = resolvePanelGridCollisions([...this.settings.panelLayout, nextPanel], nextPanel.id);
+    }
     this.settings.panelColumns = normalizePanelColumns(this.settings.panelColumns, this.settings.panelLayout, DEFAULT_PANEL_COLUMNS);
-    await this.savePluginSettings();
+    await this.savePluginSettings({ silent: true });
+    this.refreshPanelViews(nextPanel.id, {
+      addIfMissing: true,
+      layoutChanged: true,
+      contentChanged: true,
+    });
+    return true;
   }
 
   /** Crea un panel de tipo `vault_note` pre-configurado con el archivo dropeado. */
@@ -9466,16 +13225,12 @@ class NestBoardPlugin extends Plugin {
       folderPath: undefined,
     };
     if (dropHint) {
-      const exactPlacement = normalizePanelTargetRect(nextPanel);
-      if (!isPanelPlacementAvailable(this.settings.panelLayout, nextPanel.id, exactPlacement)) {
-        new Notice("No hay espacio libre ahi para crear esa ventana.");
-        return false;
-      }
-      nextPanel.gridX = exactPlacement.gridX;
-      nextPanel.gridY = exactPlacement.gridY;
-      nextPanel.gridW = exactPlacement.gridW;
-      nextPanel.gridH = exactPlacement.gridH;
-      nextPanel.height = gridRowsToPanelHeight(exactPlacement.gridH);
+      const insertionPlacement = resolvePanelInsertionPlacement(this.settings.panelLayout, nextPanel.id, nextPanel);
+      nextPanel.gridX = insertionPlacement.gridX;
+      nextPanel.gridY = insertionPlacement.gridY;
+      nextPanel.gridW = insertionPlacement.gridW;
+      nextPanel.gridH = insertionPlacement.gridH;
+      nextPanel.height = gridRowsToPanelHeight(insertionPlacement.gridH);
       this.settings.panelLayout = normalizePanelLayout([...this.settings.panelLayout, nextPanel], { resolveCollisions: false });
     } else {
       const openPlacement = findAvailablePanelGridPosition(
@@ -9490,7 +13245,8 @@ class NestBoardPlugin extends Plugin {
       this.settings.panelLayout = resolvePanelGridCollisions([...this.settings.panelLayout, nextPanel], nextPanel.id);
     }
     this.settings.panelColumns = normalizePanelColumns(this.settings.panelColumns, this.settings.panelLayout, DEFAULT_PANEL_COLUMNS);
-    await this.savePluginSettings();
+    await this.savePluginSettings({ silent: true });
+    this.refreshPanelViews(nextPanel.id, { addIfMissing: true, layoutChanged: true, contentChanged: true });
     return true;
   }
 
@@ -9524,16 +13280,12 @@ class NestBoardPlugin extends Plugin {
       folderPath: String(folderPath || ""),
     };
     if (dropHint) {
-      const exactPlacement = normalizePanelTargetRect(nextPanel);
-      if (!isPanelPlacementAvailable(this.settings.panelLayout, nextPanel.id, exactPlacement)) {
-        new Notice("No hay espacio libre ahi para crear esa ventana.");
-        return false;
-      }
-      nextPanel.gridX = exactPlacement.gridX;
-      nextPanel.gridY = exactPlacement.gridY;
-      nextPanel.gridW = exactPlacement.gridW;
-      nextPanel.gridH = exactPlacement.gridH;
-      nextPanel.height = gridRowsToPanelHeight(exactPlacement.gridH);
+      const insertionPlacement = resolvePanelInsertionPlacement(this.settings.panelLayout, nextPanel.id, nextPanel);
+      nextPanel.gridX = insertionPlacement.gridX;
+      nextPanel.gridY = insertionPlacement.gridY;
+      nextPanel.gridW = insertionPlacement.gridW;
+      nextPanel.gridH = insertionPlacement.gridH;
+      nextPanel.height = gridRowsToPanelHeight(insertionPlacement.gridH);
       this.settings.panelLayout = normalizePanelLayout([...this.settings.panelLayout, nextPanel], { resolveCollisions: false });
     } else {
       const openPlacement = findAvailablePanelGridPosition(
@@ -9548,7 +13300,8 @@ class NestBoardPlugin extends Plugin {
       this.settings.panelLayout = resolvePanelGridCollisions([...this.settings.panelLayout, nextPanel], nextPanel.id);
     }
     this.settings.panelColumns = normalizePanelColumns(this.settings.panelColumns, this.settings.panelLayout, DEFAULT_PANEL_COLUMNS);
-    await this.savePluginSettings();
+    await this.savePluginSettings({ silent: true });
+    this.refreshPanelViews(nextPanel.id, { addIfMissing: true, layoutChanged: true, contentChanged: true });
     return true;
   }
 
@@ -9612,16 +13365,12 @@ class NestBoardPlugin extends Plugin {
     }
 
     if (dropHint) {
-      const exactPlacement = normalizePanelTargetRect(nextPanel);
-      if (!isPanelPlacementAvailable(this.settings.panelLayout, nextPanel.id, exactPlacement)) {
-        new Notice("No hay espacio libre ahi para crear esa ventana.");
-        return false;
-      }
-      nextPanel.gridX = exactPlacement.gridX;
-      nextPanel.gridY = exactPlacement.gridY;
-      nextPanel.gridW = exactPlacement.gridW;
-      nextPanel.gridH = exactPlacement.gridH;
-      nextPanel.height = gridRowsToPanelHeight(exactPlacement.gridH);
+      const insertionPlacement = resolvePanelInsertionPlacement(this.settings.panelLayout, nextPanel.id, nextPanel);
+      nextPanel.gridX = insertionPlacement.gridX;
+      nextPanel.gridY = insertionPlacement.gridY;
+      nextPanel.gridW = insertionPlacement.gridW;
+      nextPanel.gridH = insertionPlacement.gridH;
+      nextPanel.height = gridRowsToPanelHeight(insertionPlacement.gridH);
       this.settings.panelLayout = normalizePanelLayout([...this.settings.panelLayout, nextPanel], { resolveCollisions: false });
     } else {
       const openPlacement = findAvailablePanelGridPosition(
@@ -9636,7 +13385,12 @@ class NestBoardPlugin extends Plugin {
       this.settings.panelLayout = resolvePanelGridCollisions([...this.settings.panelLayout, nextPanel], nextPanel.id);
     }
     this.settings.panelColumns = normalizePanelColumns(this.settings.panelColumns, this.settings.panelLayout, DEFAULT_PANEL_COLUMNS);
-    await this.savePluginSettings();
+    await this.savePluginSettings({ silent: true });
+    this.refreshPanelViews(nextPanel.id, {
+      addIfMissing: true,
+      layoutChanged: true,
+      contentChanged: true,
+    });
     return true;
   }
 
@@ -9759,7 +13513,372 @@ class NestBoardPlugin extends Plugin {
       }
     }
     this.settings.panelLayout = normalizePanelLayout(adjustedPanels, { resolveCollisions: false });
-    await this.savePluginSettings();
+    const contentChanged = Object.keys(updates || {}).some((key) => !["gridX", "gridY", "gridW", "gridH", "height"].includes(key));
+    await this.savePluginSettings({ silent: true });
+    this.refreshPanelViews(panelId, {
+      layoutChanged: hasGridPlacementUpdates,
+      contentChanged,
+    });
+  }
+
+  getOpenCanvasLeaves() {
+    const leaves = new Set();
+    if (typeof this.app.workspace.iterateAllLeaves === "function") {
+      this.app.workspace.iterateAllLeaves((leaf) => leaves.add(leaf));
+    } else {
+      (this.app.workspace.getLeavesOfType?.("canvas") || []).forEach((leaf) => leaves.add(leaf));
+    }
+    (this.app.workspace.getLeavesOfType?.(VIEW_TYPE) || []).forEach((dashboardLeaf) => {
+      (dashboardLeaf?.view?.embeddedLeaves || []).forEach((leaf) => leaves.add(leaf));
+    });
+    return [...leaves].filter((leaf) => leaf?.view?.canvas);
+  }
+
+  getCanvasLeafFromEventTarget(target) {
+    if (!(target instanceof Element)) return null;
+    return this.getOpenCanvasLeaves().find((leaf) => (
+      leaf?.containerEl instanceof HTMLElement && leaf.containerEl.contains(target)
+    )) || null;
+  }
+
+  clearAllDashboardDropPreviews() {
+    (this.app.workspace.getLeavesOfType?.(VIEW_TYPE) || []).forEach((leaf) => {
+      const view = leaf?.view;
+      view?.clearExternalDropPreview?.();
+      view?.boardRootDropController?.reset?.(false);
+      view?.contentEl?.querySelectorAll?.(".is-drop-target, .is-root-drop-target")?.forEach?.((element) => {
+        element.removeClass?.("is-drop-target", "is-root-drop-target");
+      });
+    });
+  }
+
+  isManagedCanvasImageDataTransfer(dataTransfer) {
+    if (!dataTransfer) return false;
+    if (this.canvasImageDropProbeCache instanceof WeakMap && this.canvasImageDropProbeCache.has(dataTransfer)) {
+      return this.canvasImageDropProbeCache.get(dataTransfer);
+    }
+    const types = Array.from(dataTransfer.types || []).map((type) => String(type).toLowerCase());
+    let managed = types.includes(String(GALLERY_IMAGE_DRAG_TYPE).toLowerCase());
+    if (!managed) managed = this.resolveDroppedVaultEntries(dataTransfer).some((entry) => this.isSupportedImageFile(entry));
+    if (!managed) managed = Array.from(dataTransfer.files || []).some((file) => (
+      String(file?.type || "").toLowerCase().startsWith("image/")
+      || isImageExtension(String(file?.name || "").split(".").pop() || "")
+    ));
+    if (!managed) {
+      try {
+        const html = String(dataTransfer.getData?.("text/html") || "");
+        const downloadUrl = String(dataTransfer.getData?.("DownloadURL") || "");
+        managed = /<img\b/iu.test(html) || /^image\/[^:]+:/iu.test(downloadUrl);
+      } catch (_) {}
+    }
+    if (this.canvasImageDropProbeCache instanceof WeakMap) {
+      this.canvasImageDropProbeCache.set(dataTransfer, managed);
+    }
+    return managed;
+  }
+
+  getCanvasImageDropSignature(dataTransfer, canvasFile) {
+    let source = "";
+    for (const type of [GALLERY_IMAGE_DRAG_TYPE, "text/uri-list", "DownloadURL", "text/html", "text/plain"]) {
+      try {
+        source = String(dataTransfer?.getData?.(type) || "").trim();
+      } catch (_) {
+        source = "";
+      }
+      if (source) break;
+    }
+    return `${canvasFile?.path || "canvas"}|${source.slice(0, 500)}`;
+  }
+
+  getCanvasViewportScale(canvas, viewportEl) {
+    let reportedZoom = null;
+    try { reportedZoom = typeof canvas?.getZoom === "function" ? canvas.getZoom() : null; } catch (_) {}
+    const directCandidates = [
+      canvas?.zoom,
+      canvas?.viewport?.zoom,
+      canvas?.transform?.zoom,
+      reportedZoom,
+    ];
+    for (const candidate of directCandidates) {
+      const value = Number(candidate);
+      if (Number.isFinite(value) && value >= 0.03 && value <= 20) return value;
+    }
+    const elements = [
+      viewportEl,
+      viewportEl?.querySelector?.(".canvas-node-container"),
+      viewportEl?.querySelector?.(".canvas-edges"),
+      viewportEl?.querySelector?.(".canvas"),
+    ].filter(Boolean);
+    for (const element of elements) {
+      try {
+        const style = window.getComputedStyle(element);
+        for (const property of ["--zoom-multiplier", "--canvas-zoom", "--zoom"]) {
+          const value = Number.parseFloat(style.getPropertyValue(property));
+          if (Number.isFinite(value) && value >= 0.03 && value <= 20) return value;
+        }
+        const transform = style.transform;
+        if (transform && transform !== "none" && typeof DOMMatrixReadOnly === "function") {
+          const matrix = new DOMMatrixReadOnly(transform);
+          const value = Math.hypot(matrix.a, matrix.b);
+          if (Number.isFinite(value) && value >= 0.03 && value <= 20) return value;
+        }
+      } catch (_) {}
+    }
+    return 1;
+  }
+
+  getCanvasDropPosition(canvas, leaf, event) {
+    const normalizePoint = (value) => {
+      const x = Number(value?.x);
+      const y = Number(value?.y);
+      return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+    };
+    let center = null;
+    try { center = normalizePoint(canvas?.posCenter?.()); } catch (_) {}
+    let direct = null;
+    try { direct = normalizePoint(canvas?.posFromEvt?.(event)); } catch (_) {}
+    if (!center) return direct || { x: 0, y: 0 };
+
+    const target = event?.target instanceof Element ? event.target : null;
+    const viewportEl = target?.closest?.(".canvas-wrapper")
+      || target?.closest?.(".canvas-container")
+      || leaf?.containerEl?.querySelector?.(".canvas-wrapper")
+      || leaf?.containerEl?.querySelector?.(".canvas-container")
+      || leaf?.containerEl?.querySelector?.(".canvas")
+      || leaf?.containerEl;
+    const rect = viewportEl?.getBoundingClientRect?.();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return center;
+    const scale = this.getCanvasViewportScale(canvas, viewportEl);
+    const worldRadius = (Math.max(rect.width, rect.height) / Math.max(scale, 0.03)) * 2.5 + 800;
+    const isEmbeddedCanvas = Boolean(leaf?.containerEl?.closest?.(".cozy-nest-canvas-native-host"));
+    if (!isEmbeddedCanvas && direct && Math.hypot(direct.x - center.x, direct.y - center.y) <= worldRadius) {
+      return direct;
+    }
+
+    // Algunos Canvas incrustados calculan posFromEvt usando el scroll completo
+    // del dashboard y devuelven coordenadas a miles de unidades. En ese caso
+    // reconstruimos el punto desde el centro visible y el zoom real.
+    const clientX = Number(event?.clientX);
+    const clientY = Number(event?.clientY);
+    if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return center;
+    return {
+      x: center.x + ((clientX - (rect.left + rect.width / 2)) / Math.max(scale, 0.03)),
+      y: center.y + ((clientY - (rect.top + rect.height / 2)) / Math.max(scale, 0.03)),
+    };
+  }
+
+  handleManagedCanvasImageDragOver(event) {
+    if (!this.isManagedCanvasImageDataTransfer(event?.dataTransfer)) return false;
+    const target = event?.target instanceof Element ? event.target : null;
+    if (!target?.closest?.(".cozy-nest-canvas-native-host")) return false;
+    const leaf = this.getCanvasLeafFromEventTarget(event?.target);
+    if (!leaf) return false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    try { event.dataTransfer.dropEffect = "copy"; } catch (_) {}
+    this.clearAllDashboardDropPreviews();
+    return true;
+  }
+
+  async handleManagedCanvasImageDrop(event) {
+    if (!this.isManagedCanvasImageDataTransfer(event?.dataTransfer)) return false;
+    const target = event?.target instanceof Element ? event.target : null;
+    if (!target?.closest?.(".cozy-nest-canvas-native-host")) return false;
+    const leaf = this.getCanvasLeafFromEventTarget(event?.target);
+    const canvas = leaf?.view?.canvas;
+    const canvasFile = leaf?.view?.file;
+    if (!canvas || !(canvasFile instanceof TFile) || canvasFile.extension !== "canvas") return false;
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    this.clearAllDashboardDropPreviews();
+    const position = this.getCanvasDropPosition(canvas, leaf, event);
+    const signature = this.getCanvasImageDropSignature(event.dataTransfer, canvasFile);
+    const now = Date.now();
+    if (signature && this.lastCanvasImageDrop?.key === signature && now - this.lastCanvasImageDrop.at < 900) {
+      return true;
+    }
+    this.lastCanvasImageDrop = { key: signature, at: now };
+
+    const entries = await this.resolveDroppedEntriesWithWebImages(event.dataTransfer);
+    const imageFile = entries.find((entry) => this.isSupportedImageFile(entry));
+    if (!imageFile) {
+      new Notice("No pude descargar esa imagen. Prueba arrastrando la imagen directamente, no el enlace de la pagina.");
+      return true;
+    }
+    await this.addImageToCanvasFile(canvasFile, imageFile, {
+      liveCanvas: canvas,
+      canvasPosition: position,
+    });
+    return true;
+  }
+
+  prepareCanvasImageNode(node) {
+    const data = typeof node?.getData === "function" ? node.getData() : null;
+    if (data?.type !== "file") return false;
+    const filePath = String(data.file || "").split("#")[0].trim();
+    const file = filePath ? this.app.vault.getAbstractFileByPath(filePath) : null;
+    if (!this.isSupportedImageFile(file)) return false;
+
+    node.nodeEl?.addClass?.("cozy-nest-canvas-image-node");
+    const content = node.contentEl || node.nodeEl?.querySelector?.(".canvas-node-content") || null;
+    const image = content?.querySelector?.("img") || node.nodeEl?.querySelector?.("img") || null;
+    if (content instanceof HTMLElement) content.addClass("cozy-nest-canvas-image-content");
+    if (image) {
+      const imageEmbed = image.closest?.(".image-embed, .media-embed") || null;
+      [content, imageEmbed].filter((element) => element instanceof HTMLElement).forEach((element) => {
+        element.style.setProperty("width", "100%", "important");
+        element.style.setProperty("height", "100%", "important");
+        element.style.setProperty("min-width", "0", "important");
+        element.style.setProperty("min-height", "0", "important");
+      });
+      image.style.setProperty("display", "block");
+      image.style.setProperty("width", "100%", "important");
+      image.style.setProperty("height", "100%", "important");
+      image.style.setProperty("min-width", "0", "important");
+      image.style.setProperty("min-height", "0", "important");
+      image.style.setProperty("max-width", "none", "important");
+      image.style.setProperty("max-height", "none", "important");
+      image.style.setProperty("object-fit", "contain", "important");
+    }
+    const storedRatio = Number(data.nestBoardImageAspectRatio || 0);
+    const naturalRatio = image?.naturalWidth > 0 && image?.naturalHeight > 0
+      ? image.naturalWidth / image.naturalHeight
+      : 0;
+    const ratio = naturalRatio || storedRatio;
+    if (Number.isFinite(ratio) && ratio > 0.05 && ratio < 20) {
+      node.nodeEl?.style?.setProperty?.("--cozy-canvas-image-aspect", String(ratio));
+    }
+    return true;
+  }
+
+  prepareCanvasLeafImageNodes(leaf) {
+    const canvas = leaf?.view?.canvas;
+    const nodeValues = canvas?.nodes?.values?.();
+    if (!nodeValues) {
+      return;
+    }
+    Array.from(nodeValues).forEach((node) => {
+      if (!this.prepareCanvasImageNode(node)) return;
+      const image = node.contentEl?.querySelector?.("img") || node.nodeEl?.querySelector?.("img") || null;
+      if (image && !image.dataset.cozyNestGlobalAspectRatioBound) {
+        image.dataset.cozyNestGlobalAspectRatioBound = "true";
+        image.addEventListener("load", () => this.prepareCanvasImageNode(node), { once: true });
+      }
+    });
+  }
+
+  prepareOpenCanvasImageNodes() {
+    this.getOpenCanvasLeaves()
+      .filter((leaf) => leaf?.containerEl?.closest?.(".cozy-nest-canvas-native-host"))
+      .forEach((leaf) => this.prepareCanvasLeafImageNodes(leaf));
+  }
+
+  scheduleOpenCanvasImageScaling() {
+    if (!(this.canvasImageScanTimers instanceof Set)) {
+      this.canvasImageScanTimers = new Set();
+    }
+    this.canvasImageScanTimers.forEach((timer) => window.clearTimeout(timer));
+    this.canvasImageScanTimers.clear();
+    [0, 160].forEach((delay) => {
+      const timer = window.setTimeout(() => {
+        this.canvasImageScanTimers.delete(timer);
+        this.prepareOpenCanvasImageNodes();
+      }, delay);
+      this.canvasImageScanTimers.add(timer);
+    });
+  }
+
+  async addImageToCanvasFile(canvasFile, imageFile, options = {}) {
+    if (!(canvasFile instanceof TFile) || canvasFile.extension !== "canvas" || !this.isSupportedImageFile(imageFile)) {
+      return false;
+    }
+    if (!this.canWriteVault("agregar esta imagen al Canvas")) {
+      return false;
+    }
+
+    let ratio = 1.5;
+    try {
+      ratio = await this.readImageAspectRatio(this.app.vault.getResourcePath(imageFile));
+    } catch (_) {}
+    ratio = clamp(Number(ratio) || 1.5, 0.05, 20);
+    let width = 360;
+    let height = width / ratio;
+    const maxDimension = 520;
+    if (height > maxDimension) {
+      height = maxDimension;
+      width = height * ratio;
+    }
+    if (width > maxDimension) {
+      width = maxDimension;
+      height = width / ratio;
+    }
+    width = Math.max(80, Math.round(width));
+    height = Math.max(80, Math.round(height));
+
+    const liveCanvas = options?.liveCanvas;
+    if (liveCanvas && typeof liveCanvas.createFileNode === "function") {
+      try {
+        const position = options?.canvasPosition
+          || (typeof liveCanvas.posCenter === "function" ? liveCanvas.posCenter() : { x: 0, y: 0 });
+        const node = liveCanvas.createFileNode({
+          pos: position,
+          position: "center",
+          size: { width, height },
+          file: imageFile,
+          save: true,
+          focus: true,
+        });
+        if (!node) {
+          throw new Error("Canvas no devolvio el nodo creado");
+        }
+        node.unknownData = {
+          ...(node.unknownData || {}),
+          nestBoardImageAspectRatio: ratio,
+        };
+        node.nodeEl?.addClass?.("cozy-nest-canvas-image-node");
+        this.prepareCanvasImageNode(node);
+        liveCanvas.requestSave?.();
+        this.scheduleOpenCanvasImageScaling();
+        new Notice("Imagen agregada al Canvas.");
+        return true;
+      } catch (error) {
+        console.warn("[cozy-nest] No se pudo crear el nodo de imagen en el Canvas abierto; uso guardado directo.", error);
+      }
+    }
+
+    let canvasData = null;
+    try {
+      canvasData = JSON.parse(await this.app.vault.cachedRead(canvasFile));
+    } catch (error) {
+      console.warn("[cozy-nest] No se pudo leer el Canvas para agregar la imagen.", error);
+      new Notice("No pude leer este Canvas.");
+      return false;
+    }
+    if (!canvasData || typeof canvasData !== "object" || Array.isArray(canvasData)) {
+      return false;
+    }
+    if (!Array.isArray(canvasData.nodes)) canvasData.nodes = [];
+    if (!Array.isArray(canvasData.edges)) canvasData.edges = [];
+
+    const existingBottom = canvasData.nodes.reduce((bottom, node) => (
+      Math.max(bottom, Number(node?.y || 0) + Math.max(0, Number(node?.height || 0)))
+    ), -80);
+    const existingLeft = canvasData.nodes.reduce((left, node) => Math.min(left, Number(node?.x || 0)), 0);
+    canvasData.nodes.push({
+      id: createEntityId("web-image").replace(/[^a-z0-9]/giu, "").slice(-20),
+      type: "file",
+      file: imageFile.path,
+      x: existingLeft,
+      y: existingBottom + 80,
+      width,
+      height,
+      nestBoardImageAspectRatio: ratio,
+    });
+
+    await this.app.vault.modify(canvasFile, `${JSON.stringify(canvasData, null, 2)}\n`);
+    new Notice("Imagen agregada al Canvas.");
+    return true;
   }
 
   async addItemsToPanel(panelId, entries) {
@@ -9771,7 +13890,7 @@ class NestBoardPlugin extends Plugin {
     const normalizedEntries = (Array.isArray(entries) ? entries : [])
       .map((entry) => {
         if (panel.type === "canvas_board") {
-          if (entry instanceof TFile && entry.extension === "canvas") {
+          if (entry instanceof TFile && (entry.extension === "canvas" || this.isSupportedImageFile(entry))) {
             return { kind: "file", path: entry.path };
           }
           return null;
@@ -9788,7 +13907,7 @@ class NestBoardPlugin extends Plugin {
 
     if (!normalizedEntries.length) {
       new Notice(panel.type === "canvas_board"
-        ? "Arrastra uno o mas archivos .canvas a esta ventana."
+        ? "Arrastra uno o mas archivos .canvas o imagenes a esta ventana."
         : "No encontre contenido valido para soltar en esta ventana.");
       return;
     }
@@ -9841,7 +13960,8 @@ class NestBoardPlugin extends Plugin {
   async removePanel(panelId) {
     this.settings.panelLayout = this.settings.panelLayout.filter((panel) => panel.id !== panelId);
     this.settings.panelColumns = this.cleanupPanelColumns(this.settings.panelLayout, this.settings.panelColumns);
-    await this.savePluginSettings();
+    await this.savePluginSettings({ silent: true });
+    this.removePanelViews(panelId);
   }
 
   async resizePanelColumns(leftColumnId, rightColumnId, leftWidth, rightWidth) {
@@ -9995,6 +14115,52 @@ class NestBoardPlugin extends Plugin {
     return normalizeLanguage(this.settings?.language, DEFAULT_SETTINGS.language);
   }
 
+  applyLanguageContentDefaults(language) {
+    if (!this.settings) {
+      return false;
+    }
+    const useEnglish = normalizeLanguage(language, DEFAULT_SETTINGS.language) === "en";
+    let changed = false;
+    ["subtitle", "noteTemplate", "journalTemplate", "taskTemplate"].forEach((key) => {
+      const sourceValue = useEnglish ? DEFAULT_SETTINGS[key] : ENGLISH_DEFAULT_CONTENT[key];
+      const targetValue = useEnglish ? ENGLISH_DEFAULT_CONTENT[key] : DEFAULT_SETTINGS[key];
+      if (this.settings[key] === sourceValue) {
+        this.settings[key] = targetValue;
+        changed = true;
+      }
+    });
+    return changed;
+  }
+
+  async setLanguage(value) {
+    const nextLanguage = normalizeLanguage(value, DEFAULT_SETTINGS.language);
+    this.applyLanguageContentDefaults(nextLanguage);
+    this.settings.language = nextLanguage;
+    await this.savePluginSettings({ silent: true });
+
+    const openLabel = this.t("Abrir NestBoard");
+    if (this.ribbonIconEl instanceof HTMLElement) {
+      this.ribbonIconEl.setAttribute("aria-label", openLabel);
+      this.ribbonIconEl.setAttribute("title", openLabel);
+    }
+
+    const commandLabels = {
+      "open-cozy-dashboard": "Abrir NestBoard",
+      "create-cozy-note": "Crear nota desde NestBoard",
+      "open-todays-journal": "Abrir journal de hoy desde NestBoard",
+    };
+    Object.entries(commandLabels).forEach(([commandId, label]) => {
+      const command = this.app.commands?.commands?.[`${this.manifest.id}:${commandId}`];
+      if (command) {
+        command.name = this.t(label);
+      }
+    });
+  }
+
+  getLocale() {
+    return this.getLanguage() === "en" ? "en-US" : LOCALE;
+  }
+
   t(value) {
     const rawValue = String(value ?? "");
     if (!rawValue || this.getLanguage() !== "en") {
@@ -10004,14 +14170,36 @@ class NestBoardPlugin extends Plugin {
     const leading = match?.[1] || "";
     const core = match?.[2] || rawValue;
     const trailing = match?.[3] || "";
-    return `${leading}${I18N_EN[core] || core}${trailing}`;
+    const exact = I18N_EN_EXTRA[core] || I18N_EN[core] || I18N_EN_NORMALIZED[normalizeTranslationKey(core)];
+    if (exact) {
+      return `${leading}${exact}${trailing}`;
+    }
+    for (const [pattern, replacement] of I18N_EN_RULES) {
+      if (pattern.test(core)) {
+        pattern.lastIndex = 0;
+        return `${leading}${core.replace(pattern, replacement)}${trailing}`;
+      }
+    }
+    return rawValue;
   }
 
-  translateElement(rootEl) {
+  translateElement(rootEl, options = {}) {
     if (!(rootEl instanceof HTMLElement) || this.getLanguage() !== "en" || typeof document === "undefined") {
       return;
     }
 
+    const excludedSelector = [
+      ".markdown-rendered",
+      "[contenteditable='true']",
+      ".cozy-nest-quick-draft-editor",
+      ".cozy-nest-embedded-leaf",
+      ".cozy-nest-native-graph-host",
+      ".cozy-nest-canvas-native-host",
+    ].join(", ");
+    const isExcluded = (element) => (
+      element instanceof Element
+      && (element.matches(excludedSelector) || Boolean(element.closest(excludedSelector)))
+    );
     const translateNodeValue = (value) => {
       const translated = this.t(value);
       return translated === value ? value : translated;
@@ -10025,7 +14213,10 @@ class NestBoardPlugin extends Plugin {
           if (!parent || !String(node.nodeValue || "").trim()) {
             return nodeFilter.FILTER_REJECT;
           }
-          if (["SCRIPT", "STYLE", "TEXTAREA", "CODE", "PRE"].includes(parent.tagName)) {
+           if (["SCRIPT", "STYLE", "TEXTAREA", "CODE", "PRE"].includes(parent.tagName)) {
+             return nodeFilter.FILTER_REJECT;
+           }
+          if (isExcluded(parent)) {
             return nodeFilter.FILTER_REJECT;
           }
           return nodeFilter.FILTER_ACCEPT;
@@ -10036,22 +14227,124 @@ class NestBoardPlugin extends Plugin {
         textNodes.push(walker.currentNode);
       }
       textNodes.forEach((node) => {
-        node.nodeValue = translateNodeValue(node.nodeValue);
+        const translated = translateNodeValue(node.nodeValue);
+        if (translated !== node.nodeValue) {
+          node.nodeValue = translated;
+        }
       });
     }
 
+    const attributeElements = [];
+    if (rootEl.matches("[title], [aria-label], [placeholder]")) {
+      attributeElements.push(rootEl);
+    }
     rootEl.querySelectorAll("[title], [aria-label], [placeholder]").forEach((element) => {
+      attributeElements.push(element);
+    });
+    attributeElements.forEach((element) => {
+      if (isExcluded(element)) {
+        return;
+      }
       ["title", "aria-label", "placeholder"].forEach((attrName) => {
         const value = element.getAttribute(attrName);
         if (value) {
-          element.setAttribute(attrName, translateNodeValue(value));
+          const translated = translateNodeValue(value);
+          if (translated !== value) {
+            element.setAttribute(attrName, translated);
+          }
         }
       });
     });
+
+    if (options?.observe !== false && !rootEl._nestBoardTranslationObserver && typeof MutationObserver !== "undefined") {
+      const observerOptions = {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ["title", "aria-label", "placeholder"],
+      };
+      const observer = new MutationObserver((records) => {
+        observer.disconnect();
+        const changedRoots = new Set();
+        records.forEach((record) => {
+          if (record.type === "attributes" && record.target instanceof HTMLElement) {
+            changedRoots.add(record.target);
+            return;
+          }
+          if (record.type === "characterData" && record.target?.parentElement instanceof HTMLElement) {
+            changedRoots.add(record.target.parentElement);
+            return;
+          }
+          Array.from(record.addedNodes || []).forEach((node) => {
+            if (node instanceof HTMLElement) {
+              changedRoots.add(node);
+            } else if (node?.parentElement instanceof HTMLElement) {
+              changedRoots.add(node.parentElement);
+            }
+          });
+        });
+        changedRoots.forEach((changedRoot) => {
+          if (rootEl.contains(changedRoot) && !isExcluded(changedRoot)) {
+            this.translateElement(changedRoot, { observe: false });
+          }
+        });
+        observer.observe(rootEl, observerOptions);
+      });
+      rootEl._nestBoardTranslationObserver = observer;
+      observer.observe(rootEl, observerOptions);
+    }
+  }
+
+  async resolvePluginResourceRoot(options = {}) {
+    if (this.pluginResourceRoot && options?.force !== true) {
+      return this.pluginResourceRoot;
+    }
+
+    const pluginsRoot = normalizePath(`${this.app.vault.configDir}/plugins`);
+    const expectedId = String(this.manifest?.id || "nest-board").trim();
+    const candidates = [];
+    const addCandidate = (value) => {
+      const normalized = normalizePath(String(value || "").trim());
+      if (normalized && !candidates.includes(normalized)) candidates.push(normalized);
+    };
+    addCandidate(this.manifest?.dir);
+    addCandidate(`${pluginsRoot}/${expectedId}`);
+
+    try {
+      const listing = await this.app.vault.adapter.list(pluginsRoot);
+      (listing?.folders || []).forEach(addCandidate);
+    } catch (error) {
+      console.warn(`[${expectedId}] No pude revisar las carpetas instaladas de plugins.`, error);
+    }
+
+    for (const root of candidates) {
+      try {
+        const manifestPath = resolveRelativePath(root, "manifest.json");
+        const rawManifest = await this.app.vault.adapter.read(manifestPath);
+        const parsedManifest = JSON.parse(rawManifest);
+        if (String(parsedManifest?.id || "").trim() === expectedId) {
+          this.pluginResourceRoot = root;
+          return root;
+        }
+      } catch (_) {
+        // La carpeta puede pertenecer a otro plugin o no contener un manifest valido.
+      }
+    }
+
+    const manifestDirectory = String(this.manifest?.dir || "").trim();
+    this.pluginResourceRoot = manifestDirectory
+      ? normalizePath(manifestDirectory)
+      : normalizePath(`${pluginsRoot}/${expectedId}`);
+    return this.pluginResourceRoot;
   }
 
   getPluginResourcePath(relativePath = "") {
-    const pluginRoot = normalizePath(`${this.app.vault.configDir}/plugins/${this.manifest.id}`);
+    const manifestDirectory = String(this.manifest?.dir || "").trim();
+    const pluginRoot = this.pluginResourceRoot
+      || (manifestDirectory
+        ? normalizePath(manifestDirectory)
+        : normalizePath(`${this.app.vault.configDir}/plugins/${this.manifest?.id || "nest-board"}`));
     return relativePath ? resolveRelativePath(pluginRoot, relativePath) : pluginRoot;
   }
 
@@ -10362,11 +14655,14 @@ class NestBoardPlugin extends Plugin {
   }
 
   getNotebookStyleVariant(folderPath, index = 0) {
+    const themeStyles = NOTEBOOK_ART_THEME_STYLES[this.settings.themePackId] || [];
+    if (themeStyles.length === 1) {
+      return themeStyles[0];
+    }
     const customVariant = normalizeNotebookStyleVariant(this.getNotebookStyle(folderPath)?.variant || "");
     if (customVariant) {
       return customVariant;
     }
-    const themeStyles = NOTEBOOK_ART_THEME_STYLES[this.settings.themePackId] || [];
     if (themeStyles.length) {
       const safeIndex = Number.isFinite(Number(index)) ? Math.max(0, Math.floor(Number(index))) : 0;
       return themeStyles[this.hashValue(`${folderPath || ""}:${safeIndex}`) % themeStyles.length] || themeStyles[0];
@@ -10582,6 +14878,23 @@ class NestBoardPlugin extends Plugin {
     return file instanceof TFile && isImageExtension(file.extension);
   }
 
+  isExcalidrawFile(file) {
+    if (!(file instanceof TFile)) {
+      return false;
+    }
+    if (/\.excalidraw(?:\.md)?$/iu.test(String(file.path || ""))) {
+      return true;
+    }
+    if (file.extension !== "md") {
+      return false;
+    }
+    const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter || {};
+    const marker = String(frontmatter["excalidraw-plugin"] ?? "").trim().toLowerCase();
+    return parseBooleanLike(marker)
+      || ["parsed", "raw"].includes(marker)
+      || String(frontmatter.type || "").trim().toLowerCase() === "excalidraw";
+  }
+
   getHeroBackgroundUrl() {
     const imagePath = String(this.settings.heroImagePath || "").trim();
     if (!imagePath) {
@@ -10631,6 +14944,7 @@ class NestBoardPlugin extends Plugin {
       return;
     }
     this.settings.boardBackgroundImagePath = file.path;
+    this.settings.boardBackgroundMode = "image";
     this.settings.boardBackgroundPositionX = 50;
     this.settings.boardBackgroundPositionY = 50;
     await this.savePluginSettings();
@@ -10639,6 +14953,7 @@ class NestBoardPlugin extends Plugin {
 
   async clearBoardBackground() {
     this.settings.boardBackgroundImagePath = "";
+    this.settings.boardBackgroundMode = "auto";
     this.settings.boardBackgroundPositionX = DEFAULT_SETTINGS.boardBackgroundPositionX;
     this.settings.boardBackgroundPositionY = DEFAULT_SETTINGS.boardBackgroundPositionY;
     await this.savePluginSettings();
@@ -10833,16 +15148,11 @@ class NestBoardPlugin extends Plugin {
     if (file.extension === "canvas") {
       return "canvas";
     }
+    if (this.isExcalidrawFile(file)) {
+      return "excalidraw";
+    }
     if (file.extension !== "md") {
       return "file";
-    }
-
-    const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter || {};
-    if (parseBooleanLike(frontmatter["excalidraw-plugin"]) || String(frontmatter.type || "").trim().toLowerCase() === "excalidraw") {
-      return "excalidraw";
-    }
-    if (/\.excalidraw$/iu.test(file.basename) || /\.excalidraw\.md$/iu.test(file.path)) {
-      return "excalidraw";
     }
     return "note";
   }
@@ -10891,7 +15201,7 @@ class NestBoardPlugin extends Plugin {
     let message = this.getPetTip(step);
 
     if (nextTask && step % 2 === 0) {
-      const nextLabel = nextTask.title || nextTask.text || "tu proxima tarea";
+      const nextLabel = nextTask.title || nextTask.text || this.t("tu proxima tarea");
       message = `Tip: abre la tarea "${nextLabel}" desde Pizarra para seguir el hilo sin buscarla a mano.`;
     } else if (!todayJournalExists && step % 3 === 0) {
       message = "Tip: crea el journal de hoy y usalo como bandeja de entrada para ordenar despues.";
@@ -11021,9 +15331,7 @@ class NestBoardPlugin extends Plugin {
 
     for (const file of files) {
       const task = await this.buildTaskNoteRecord(file);
-      if (!task.checked) {
-        items.push(task);
-      }
+      items.push(task);
     }
 
     return items.sort((left, right) => {
@@ -11224,6 +15532,227 @@ class NestBoardPlugin extends Plugin {
     return target;
   }
 
+  captureDroppedWebImages(dataTransfer) {
+    const urls = [];
+    const files = [];
+    const seenUrls = new Set();
+    const addUrl = (rawValue) => {
+      const value = String(rawValue || "").trim().replace(/^['"]|['"]$/gu, "");
+      if (!value || seenUrls.has(value)) {
+        return;
+      }
+      try {
+        const parsed = new URL(value);
+        if (!["http:", "https:"].includes(parsed.protocol)) {
+          return;
+        }
+        seenUrls.add(parsed.toString());
+        urls.push(parsed.toString());
+      } catch (_) {}
+    };
+    const addUrlsFromText = (rawValue) => {
+      const text = String(rawValue || "");
+      text.split(/\r?\n/gu).forEach((line) => {
+        const value = line.trim();
+        if (value && !value.startsWith("#")) {
+          addUrl(value);
+        }
+      });
+      [...text.matchAll(/https?:\/\/[^\s"'<>]+/giu)].forEach((match) => addUrl(match[0]));
+    };
+
+    Array.from(dataTransfer?.files || []).forEach((file) => {
+      const mimeType = String(file?.type || "").toLowerCase();
+      const extension = String(file?.name || "").split(".").pop() || "";
+      if (mimeType.startsWith("image/") || isImageExtension(extension)) {
+        files.push(file);
+      }
+    });
+
+    try {
+      const html = dataTransfer?.getData?.("text/html") || "";
+      if (html && typeof DOMParser === "function") {
+        const document = new DOMParser().parseFromString(html, "text/html");
+        document.querySelectorAll("img").forEach((image) => {
+          ["src", "data-src", "data-original", "data-lazy-src"].forEach((attribute) => addUrl(image.getAttribute(attribute)));
+          const srcset = image.getAttribute("srcset") || image.getAttribute("data-srcset") || "";
+          srcset.split(",").forEach((candidate) => addUrl(candidate.trim().split(/\s+/u)[0]));
+        });
+        document.querySelectorAll('meta[property="og:image"], meta[name="twitter:image"]').forEach((meta) => addUrl(meta.getAttribute("content")));
+      }
+      addUrlsFromText(html);
+    } catch (_) {}
+
+    ["text/uri-list", "text/plain", "URL"].forEach((type) => {
+      try { addUrlsFromText(dataTransfer?.getData?.(type)); } catch (_) {}
+    });
+    try {
+      const downloadUrl = String(dataTransfer?.getData?.("DownloadURL") || "");
+      const match = downloadUrl.match(/^(?:image\/[^:]+):[^:]*:(https?:\/\/.+)$/iu);
+      if (match) {
+        addUrl(match[1]);
+      }
+    } catch (_) {}
+
+    return { files, urls };
+  }
+
+  hasDroppedWebImage(dataTransfer) {
+    const types = Array.from(dataTransfer?.types || []).map((type) => String(type).toLowerCase());
+    if (Array.from(dataTransfer?.files || []).some((file) => String(file?.type || "").toLowerCase().startsWith("image/"))) {
+      return true;
+    }
+    return types.some((type) => ["text/html", "text/uri-list", "downloadurl"].includes(type));
+  }
+
+  resolveDroppedEntriesPreview(dataTransfer) {
+    const localEntries = this.resolveDroppedVaultEntries(dataTransfer);
+    if (localEntries.length) {
+      return localEntries;
+    }
+    return this.hasDroppedWebImage(dataTransfer) ? [{ kind: "remote-image" }] : [];
+  }
+
+  getImportedImageExtension(mimeType, sourceName = "") {
+    const cleanMime = String(mimeType || "").split(";")[0].trim().toLowerCase();
+    if (WEB_IMAGE_MIME_EXTENSIONS[cleanMime]) {
+      return WEB_IMAGE_MIME_EXTENSIONS[cleanMime];
+    }
+    const extension = String(sourceName || "").split(/[?#]/u)[0].split(".").pop()?.toLowerCase() || "";
+    return isImageExtension(extension) && extension !== "svg" ? extension : "";
+  }
+
+  getUniqueVaultPath(folderPath, fileName) {
+    const folder = normalizeFolderPath(folderPath, "");
+    const extension = String(fileName || "").includes(".") ? `.${String(fileName).split(".").pop()}` : "";
+    const stem = extension ? String(fileName).slice(0, -extension.length) : String(fileName || "image");
+    let path = normalizePath(folder ? `${folder}/${stem}${extension}` : `${stem}${extension}`);
+    let suffix = 2;
+    while (this.app.vault.getAbstractFileByPath(path)) {
+      path = normalizePath(folder ? `${folder}/${stem}-${suffix}${extension}` : `${stem}-${suffix}${extension}`);
+      suffix += 1;
+    }
+    return path;
+  }
+
+  async saveImportedWebImage(arrayBuffer, options = {}) {
+    if (!(arrayBuffer instanceof ArrayBuffer) || !arrayBuffer.byteLength) {
+      return null;
+    }
+    if (arrayBuffer.byteLength > MAX_IMPORTED_WEB_IMAGE_BYTES) {
+      new Notice("La imagen es demasiado grande para importarla.");
+      return null;
+    }
+    const extension = this.getImportedImageExtension(options.mimeType, options.sourceName || options.sourceUrl);
+    if (!extension) {
+      return null;
+    }
+
+    const rawName = String(options.sourceName || "").split(/[\\/]/u).pop()
+      || (() => {
+        try { return decodeURIComponent(new URL(options.sourceUrl).pathname.split("/").pop() || ""); } catch (_) { return ""; }
+      })();
+    const rawStem = rawName.replace(/\.[^.]+$/u, "");
+    const safeStem = rawStem
+      .replace(/[\\/:*?"<>|#\[\]^]/gu, " ")
+      .replace(/\s+/gu, " ")
+      .trim()
+      .slice(0, 80) || `web-image-${new Date().toISOString().replace(/[-:TZ.]/gu, "").slice(0, 14)}`;
+    const fileName = `${safeStem}.${extension}`;
+
+    let targetPath = "";
+    const targetFolder = normalizeFolderPath(options.targetFolder, "");
+    if (targetFolder) {
+      await this.ensureFolder(targetFolder);
+      targetPath = this.getUniqueVaultPath(targetFolder, fileName);
+    } else if (typeof this.app.fileManager?.getAvailablePathForAttachment === "function") {
+      targetPath = await this.app.fileManager.getAvailablePathForAttachment(fileName, "");
+    } else {
+      await this.ensureFolder("NestBoard imports");
+      targetPath = this.getUniqueVaultPath("NestBoard imports", fileName);
+    }
+    const created = await this.app.vault.createBinary(normalizePath(targetPath), arrayBuffer);
+    this.invalidateVaultIndex();
+    return created instanceof TFile ? created : this.app.vault.getAbstractFileByPath(normalizePath(targetPath));
+  }
+
+  async importDroppedWebImage(dataTransfer, options = {}) {
+    const payload = this.captureDroppedWebImages(dataTransfer);
+    if (!payload.files.length && !payload.urls.length) {
+      return null;
+    }
+    if (!this.canWriteVault("importar esta imagen web")) {
+      return null;
+    }
+
+    for (const file of payload.files) {
+      try {
+        const imported = await this.saveImportedWebImage(await file.arrayBuffer(), {
+          mimeType: file.type,
+          sourceName: file.name,
+          targetFolder: options.targetFolder,
+        });
+        if (this.isSupportedImageFile(imported)) {
+          return imported;
+        }
+      } catch (error) {
+        console.warn("[cozy-nest] No se pudo importar el archivo de imagen arrastrado.", error);
+      }
+    }
+
+    for (const url of payload.urls) {
+      const imported = await this.importWebImageUrl(url, options);
+      if (this.isSupportedImageFile(imported)) {
+        return imported;
+      }
+    }
+    return null;
+  }
+
+  async importWebImageUrl(url, options = {}) {
+    if (!this.canWriteVault("importar esta imagen web")) {
+      return null;
+    }
+    try {
+      const response = await requestUrl({
+        url,
+        method: "GET",
+        headers: { Accept: "image/avif,image/webp,image/png,image/jpeg,image/gif,image/bmp;q=0.9,*/*;q=0.1" },
+      });
+      if (response.status < 200 || response.status >= 300) {
+        return null;
+      }
+      const contentTypeEntry = Object.entries(response.headers || {})
+        .find(([key]) => String(key).toLowerCase() === "content-type");
+      const mimeType = String(contentTypeEntry?.[1] || "").split(";")[0].trim().toLowerCase();
+      if (!mimeType.startsWith("image/") || mimeType === "image/svg+xml") {
+        return null;
+      }
+      const imported = await this.saveImportedWebImage(response.arrayBuffer, {
+        mimeType,
+        sourceUrl: url,
+        targetFolder: options.targetFolder,
+      });
+      return this.isSupportedImageFile(imported) ? imported : null;
+    } catch (error) {
+      console.warn("[cozy-nest] No se pudo descargar una imagen web.", error);
+      return null;
+    }
+  }
+
+  async resolveDroppedEntriesWithWebImages(dataTransfer, options = {}) {
+    const localEntries = this.resolveDroppedVaultEntries(dataTransfer);
+    if (localEntries.length) {
+      return localEntries;
+    }
+    const imported = await this.importDroppedWebImage(dataTransfer, options);
+    if (!this.isSupportedImageFile(imported)) {
+      return [];
+    }
+    new Notice("Imagen web importada.");
+    return [imported];
+  }
+
   resolveDroppedVaultEntryCandidate(candidate) {
     let value = String(candidate || "").trim();
     if (!value) {
@@ -11394,10 +15923,10 @@ class NestBoardPlugin extends Plugin {
       return;
     }
 
-    const countLabel = movableFiles.length === 1 ? movableFiles[0].name : `${movableFiles.length} archivos`;
-    const confirmed = window.confirm(
+    const countLabel = movableFiles.length === 1 ? movableFiles[0].name : this.t(`${movableFiles.length} archivos`);
+    const confirmed = window.confirm(this.t(
       `Mover ${countLabel} a "${notebook.label}"?\n\nEsto no borra notas, solo cambia su carpeta dentro del vault.`,
-    );
+    ));
     if (!confirmed) {
       new Notice("Movimiento cancelado. No se modifico ninguna nota.");
       return;
@@ -11497,7 +16026,7 @@ class NestBoardPlugin extends Plugin {
       container.empty();
       await MarkdownRenderer.render(
         this.app,
-        embedContent || "> Nota vacia.",
+        embedContent || this.t("> Nota vacia."),
         container,
         file.path,
         component,
@@ -11641,7 +16170,7 @@ class NestBoardPlugin extends Plugin {
   }
 
   buildJournalTemplate(date) {
-    return replaceTemplate(this.settings.journalTemplate, { date: formatFriendlyDate(date) });
+    return replaceTemplate(this.settings.journalTemplate, { date: formatFriendlyDate(date, this.getLocale()) });
   }
 
   buildTaskTemplate(title, date) {
@@ -11652,7 +16181,7 @@ class NestBoardPlugin extends Plugin {
     if (!this.canWriteVault("crear una nota")) {
       return;
     }
-    const groupLabel = group?.label ? ` para ${group.label}` : "";
+    const groupLabel = group?.label ? `${this.getLanguage() === "en" ? " for" : " para"} ${group.label}` : "";
     const title = await new Promise((resolve) => {
       new TextPromptModal(this.app, {
         title: `Nueva nota${groupLabel}`,
@@ -11666,7 +16195,7 @@ class NestBoardPlugin extends Plugin {
     if (title === null) return;
 
     const folder = group?.folder || this.settings.notesFolder;
-    const cleanTitle = sanitizeTitle(title, `Nota ${formatTimestampTitle(new Date())}`);
+    const cleanTitle = sanitizeTitle(title, `${this.t("Nota")} ${formatTimestampTitle(new Date())}`);
     await this.ensureFolder(folder);
     const filePath = await this.findAvailablePath(folder, cleanTitle);
     const file = await this.app.vault.create(filePath, this.buildNoteTemplate(cleanTitle, new Date()));
@@ -11680,7 +16209,7 @@ class NestBoardPlugin extends Plugin {
     }
     const now = new Date();
     const folder = this.settings.notesFolder;
-    const title = `Captura ${formatTimestampTitle(now)}`;
+    const title = `${this.getLanguage() === "en" ? "Capture" : "Captura"} ${formatTimestampTitle(now)}`;
     await this.ensureFolder(folder);
     const filePath = await this.findAvailablePath(folder, title);
     const file = await this.app.vault.create(filePath, this.buildNoteTemplate(title, now));
@@ -11711,11 +16240,12 @@ class NestBoardPlugin extends Plugin {
       return;
     }
 
-    const title = sanitizeTitle(draftTitle || deriveQuickDraftTitle(draftText, now), `Nota rapida ${formatTimestampTitle(now)}`);
+    const quickNoteLabel = this.t("Nota rapida");
+    const title = sanitizeTitle(draftTitle || deriveQuickDraftTitle(draftText, now, quickNoteLabel), `${quickNoteLabel} ${formatTimestampTitle(now)}`);
     const folder = this.getQuickDraftFolder();
     await this.ensureFolder(folder);
     const filePath = await this.findAvailablePath(folder, title);
-    const content = buildQuickDraftMarkdown(title, draftText, now);
+    const content = buildQuickDraftMarkdown(title, draftText, now, quickNoteLabel);
     const file = await this.app.vault.create(filePath, content);
 
     if (options?.clearDraft !== false) {
@@ -11858,7 +16388,20 @@ class NestBoardPlugin extends Plugin {
     }
     await this.ensureFolder(group.folder);
 
-    const content = [`# ${group.icon} ${group.label}`, "", group.description, "", "## Capturas", "- ", "", "## Proximos pasos", "- ", "", "## Links", "- "].join("\n");
+    const content = [
+      `# ${group.icon} ${group.label}`,
+      "",
+      this.t(group.description),
+      "",
+      `## ${this.t("Capturas")}`,
+      "- ",
+      "",
+      `## ${this.t("Proximos pasos")}`,
+      "- ",
+      "",
+      "## Links",
+      "- ",
+    ].join("\n");
     const file = await this.app.vault.create(hubPath, content);
     await this.openFile(file);
     new Notice(`Hub creado para ${group.label}.`);
@@ -11909,7 +16452,7 @@ class NestBoardPlugin extends Plugin {
 
   getPetSummary(todayJournalExists) {
     return {
-      label: "guia",
+      label: this.t("guia"),
       message: todayJournalExists
         ? "Tip: usa el journal de hoy como base y reparte despues cada idea en su cuaderno."
         : "Tip: crea el journal de hoy para dejar una bandeja de entrada ordenada.",
