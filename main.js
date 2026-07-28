@@ -413,6 +413,9 @@ const I18N_EN_EXTRA = {
   "En pausa": "Paused",
   "Completado": "Completed",
   "Listo": "Ready",
+  "tiempo completado y tarea marcada como completa.": "time completed and task marked as complete.",
+  "tiempo completado, pero no se pudo marcar la tarea como completa.": "time completed, but the task could not be marked as complete.",
+  "tiempo completado.": "time completed.",
   "Idioma, temas, fondo y controles esenciales en un solo lugar.": "Language, themes, background, and essential controls in one place.",
   "Temas": "Themes",
   "Elige el aspecto completo del dashboard.": "Choose the dashboard's complete look.",
@@ -4015,6 +4018,11 @@ class NestBoardView extends ItemView {
       return;
     }
     try { binding.observer?.disconnect?.(); } catch (_) {}
+    if (binding.host && binding.canvasGeometryHandler) {
+      (binding.canvasGeometryEvents || []).forEach((eventName) => {
+        try { binding.host.removeEventListener(eventName, binding.canvasGeometryHandler, true); } catch (_) {}
+      });
+    }
     if (binding.frame != null) {
       try { window.cancelAnimationFrame(binding.frame); } catch (_) {}
     }
@@ -4033,13 +4041,40 @@ class NestBoardView extends ItemView {
     }
     this.releaseCanvasImageScaling(leaf);
 
-    const binding = { observer: null, frame: null, timers: [] };
+    const binding = {
+      observer: null,
+      frame: null,
+      timers: [],
+      host,
+      canvasGeometryHandler: null,
+      canvasGeometryEvents: [],
+    };
+    const syncCanvasGeometry = () => {
+      const canvas = leaf?.view?.canvas;
+      const wrapper = canvas?.wrapperEl;
+      if (!(wrapper instanceof HTMLElement) || typeof canvas?.onResize !== "function") {
+        return;
+      }
+      const liveRect = wrapper.getBoundingClientRect();
+      const cachedRect = canvas.canvasRect;
+      const liveCenterX = liveRect.left + liveRect.width / 2;
+      const liveCenterY = liveRect.top + liveRect.height / 2;
+      const geometryChanged = !cachedRect
+        || Math.abs((Number(cachedRect.cx) || 0) - liveCenterX) > 0.5
+        || Math.abs((Number(cachedRect.cy) || 0) - liveCenterY) > 0.5
+        || Math.abs((Number(cachedRect.width) || 0) - liveRect.width) > 0.5
+        || Math.abs((Number(cachedRect.height) || 0) - liveRect.height) > 0.5;
+      if (geometryChanged) {
+        canvas.onResize();
+      }
+    };
     const apply = () => {
       binding.frame = null;
       if (!host.isConnected) {
         this.releaseCanvasImageScaling(leaf);
         return;
       }
+      syncCanvasGeometry();
       const canvas = leaf?.view?.canvas;
       const nodeValues = canvas?.nodes?.values?.();
       if (!nodeValues) {
@@ -4060,6 +4095,12 @@ class NestBoardView extends ItemView {
       }
       binding.frame = window.requestAnimationFrame(apply);
     };
+
+    binding.canvasGeometryHandler = () => syncCanvasGeometry();
+    binding.canvasGeometryEvents = ["wheel", "dblclick", "contextmenu", "pointerdown", "dragover", "drop"];
+    binding.canvasGeometryEvents.forEach((eventName) => {
+      host.addEventListener(eventName, binding.canvasGeometryHandler, { capture: true });
+    });
 
     binding.observer = new MutationObserver((records) => {
       const addedCanvasContent = records.some((record) => Array.from(record.addedNodes || []).some((node) => (
@@ -12585,6 +12626,20 @@ class NestBoardPlugin extends Plugin {
     }
   }
 
+  async completeTaskNotesTask(taskPath) {
+    const path = String(taskPath || "").trim();
+    if (!path) return false;
+    const api = await this.getTaskNotesApi();
+    if (typeof api?.tasks?.complete !== "function") return false;
+    try {
+      await api.tasks.complete(path);
+      return true;
+    } catch (error) {
+      console.warn(`[cozy-nest] No se pudo completar la tarea de TaskNotes ${path}.`, error);
+      return false;
+    }
+  }
+
   async startTimerPanel(panelId) {
     const panel = this.settings.panelLayout.find((item) => item.id === panelId && item.type === "timer");
     if (!panel || panel.timerStatus === "running") return;
@@ -12637,10 +12692,22 @@ class NestBoardPlugin extends Plugin {
     panel.timerElapsedSeconds = normalizeTimerDurationMinutes(panel.timerDurationMinutes) * 60;
     panel.timerStartedAt = 0;
     panel.timerStatus = "completed";
-    if (panel.timerTaskPath) await this.stopTaskNotesTime(panel.timerTaskPath);
+    let linkedTaskCompleted = false;
+    if (panel.timerTaskPath) {
+      await this.stopTaskNotesTime(panel.timerTaskPath);
+      linkedTaskCompleted = await this.completeTaskNotesTask(panel.timerTaskPath);
+    }
     await this.savePluginSettings({ silent: true });
     this.refreshPanelViews(panelId, { contentChanged: true });
-    new Notice(`${sanitizeTitle(panel.title, "Temporizador")}: tiempo completado.`);
+    this.invalidateTaskBoard();
+    this.refreshVaultDataViews();
+    const timerTitle = getTimerTaskTitle(panel);
+    const completionMessage = panel.timerTaskPath
+      ? linkedTaskCompleted
+        ? "tiempo completado y tarea marcada como completa."
+        : "tiempo completado, pero no se pudo marcar la tarea como completa."
+      : "tiempo completado.";
+    new Notice(`${timerTitle}: ${this.t(completionMessage)}`);
   }
 
   applyQuickDraftUpdate(panelId, updates = {}) {

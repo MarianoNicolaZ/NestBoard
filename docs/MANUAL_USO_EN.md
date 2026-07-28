@@ -4,6 +4,11 @@ NestBoard adds a visual dashboard for organizing notes, notebooks, journals, tas
 
 The screenshots in this manual were taken in a test vault. Some file names were replaced with examples, and some screenshots may show Spanish labels. If you switch NestBoard to English, the same controls use the English labels described here.
 
+## What Is New in Version 0.1.5
+
+- Embedded Canvas coordinates now stay synchronized with dashboard scrolling, fixing zoom-in drift and misplaced double-click text nodes.
+- A linked countdown now marks its TaskNotes task as complete when it reaches zero.
+
 ## What Is New in Version 0.1.4
 
 - Theme packs now load even when the installed folder is named `NestBoard-0.1.4`, `cozy-nest-dashboard`, or something else.
@@ -29,7 +34,7 @@ The mode changes with one icon-only button. Accessible names remain available to
 
 ### Link a Timer to TaskNotes
 
-Open the timer's three-dot menu and select a TaskNotes task. The panel displays the exact task name. When TaskNotes is available, starting, pausing, and resetting the timer synchronizes the task's time tracking.
+Open the timer's three-dot menu and select a TaskNotes task. The panel displays the exact task name. When TaskNotes is available, starting, pausing, and resetting the timer synchronizes the task's time tracking. When a linked countdown reaches zero, NestBoard also marks that task as complete.
 
 ### Choose the Timer Layout
 

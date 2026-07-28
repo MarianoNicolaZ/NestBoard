@@ -8,7 +8,7 @@ NestBoard is a visual dashboard plugin for Obsidian. It gives you a cozy place t
 
 ## Current Status
 
-- Version: `0.1.4`
+- Version: `0.1.5`
 - Beta channel: manual install by zip
 - Platform: desktop only for now
 - Default safety: Safe Mode is enabled on fresh installs
@@ -104,7 +104,7 @@ Spanish keeps the current wording. English translates the main dashboard and set
 
 ## Timer Windows
 
-Timer windows can run independently or link to a TaskNotes task. A linked timer uses the exact task name and records time through TaskNotes when its API is available.
+Timer windows can run independently or link to a TaskNotes task. A linked timer uses the exact task name and records time through TaskNotes when its API is available. When a linked countdown reaches zero, NestBoard also marks that TaskNotes task as complete.
 
 - Use the hourglass/timer icon to switch between countdown and stopwatch.
 - Use the three compact icon buttons to switch between circular, digital, and progress-bar layouts.
@@ -124,6 +124,10 @@ These are native views, not visual imitations. If an integration is not availabl
 ## Theme Loading
 
 Version `0.1.4` fixes empty visual-template lists when the plugin folder is named something other than `nest-board`. NestBoard now discovers the installed resource folder by reading plugin manifests, so folders such as `NestBoard-0.1.4` also load their bundled themes correctly.
+
+## Version 0.1.5
+
+Version `0.1.5` keeps embedded Canvas coordinates synchronized while the dashboard scrolls, fixing zoom-in drift and misplaced double-click text nodes. Linked countdown timers now also complete their TaskNotes task when they reach zero.
 
 ## User Manuals
 

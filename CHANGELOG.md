@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.5
+
+- Fixed `Ctrl/Cmd + mouse wheel` zoom-in and double-click placement inside embedded Canvas windows by keeping native Canvas coordinates synchronized with dashboard scrolling.
+- Linked countdown timers now mark their TaskNotes task as complete when they reach zero.
+
 ## 0.1.4
 
 - Fixed empty theme and visual-template lists when the installed plugin folder name differs from the manifest ID.

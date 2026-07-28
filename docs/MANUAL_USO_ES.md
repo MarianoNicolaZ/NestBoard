@@ -4,6 +4,11 @@ NestBoard agrega una vista visual para organizar notas, cuadernos, journals, tar
 
 Las capturas de este manual fueron tomadas en un vault de prueba y algunos nombres fueron reemplazados por ejemplos para no mostrar contenido personal.
 
+## Novedades de la versión 0.1.5
+
+- El Canvas mantiene sus coordenadas sincronizadas con el scroll del dashboard: el zoom-in ya no se desplaza y el doble clic crea texto en el punto elegido.
+- Una cuenta regresiva vinculada ahora marca su tarea de TaskNotes como completa cuando llega a cero.
+
 ## Novedades de la versión 0.1.4
 
 - Los themes ahora cargan aunque la carpeta instalada se llame `NestBoard-0.1.4`, `cozy-nest-dashboard` u otro nombre.
@@ -29,7 +34,7 @@ El cambio se realiza con un solo botón y no muestra texto dentro del panel. Los
 
 ### Vincular un reloj con TaskNotes
 
-Abre el menú de tres puntos del temporizador y elige una tarea de TaskNotes. El panel mostrará exactamente el nombre de esa tarea. Si TaskNotes está disponible, iniciar, pausar y reiniciar el reloj sincroniza el registro de tiempo de la tarea.
+Abre el menú de tres puntos del temporizador y elige una tarea de TaskNotes. El panel mostrará exactamente el nombre de esa tarea. Si TaskNotes está disponible, iniciar, pausar y reiniciar el reloj sincroniza el registro de tiempo de la tarea. Cuando una cuenta regresiva vinculada llega a cero, NestBoard también marca esa tarea como completa.
 
 ### Elegir el diseño del reloj
 

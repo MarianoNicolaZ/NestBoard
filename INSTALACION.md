@@ -4,7 +4,7 @@ Esta beta se comparte como una carpeta completa del plugin.
 
 ## Instalar
 
-1. Descarga `nest-board-beta-0.1.4.zip`.
+1. Descarga `nest-board-beta-0.1.5.zip`.
 2. Descomprimilo.
 3. Copia la carpeta interna `nest-board` en:
    `.obsidian/plugins/`
@@ -20,11 +20,11 @@ Esta beta se comparte como una carpeta completa del plugin.
 - Esta beta es desktop-only hasta que se pruebe bien en Obsidian Mobile.
 - Desde la version `0.1.4`, los themes cargan aunque la carpeta instalada tenga un nombre como `NestBoard-0.1.4`.
 
-## Actualizar desde 0.1.3
+## Actualizar desde una versión anterior
 
 1. Cierra Obsidian.
 2. Conserva una copia de la carpeta anterior por seguridad.
-3. Reemplaza los archivos del plugin por la carpeta completa de `0.1.4`, incluyendo `assets/`, `themes/`, `docs/` y `blocks.js`.
+3. Reemplaza los archivos del plugin por la carpeta completa de `0.1.5`, incluyendo `assets/`, `themes/`, `docs/` y `blocks.js`.
 4. No reemplaces tu `data.json` si quieres conservar tus tableros y ajustes.
 5. Abre Obsidian y vuelve a activar NestBoard.
 6. Si los themes no aparecen, usa `Recargar` en `Template visual` y revisa el aviso con la cantidad de themes cargados.
